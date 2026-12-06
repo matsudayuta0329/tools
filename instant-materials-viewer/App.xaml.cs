@@ -218,6 +218,26 @@ public sealed class Viewer : Window
             e.Handled = true;
         };
         root.Drop += Drop;
+        var deleteItem = new MenuFlyoutItem
+        {
+            Text = "削除",
+            Icon = new SymbolIcon(Symbol.Delete)
+        };
+        deleteItem.Click += (_, _) => DeleteSelected();
+        var contextMenu = new MenuFlyout();
+        contextMenu.Items.Add(deleteItem);
+        contextMenu.Opening += (_, _) => deleteItem.IsEnabled = selected >= 0;
+        root.ContextFlyout = contextMenu;
+        var deleteKey = new KeyboardAccelerator
+        {
+            Key = VirtualKey.Delete
+        };
+        deleteKey.Invoked += (_, e) =>
+        {
+            DeleteSelected();
+            e.Handled = true;
+        };
+        root.KeyboardAccelerators.Add(deleteKey);
         Content = root;
     }
     static SolidColorBrush Brush(byte r,
@@ -236,6 +256,32 @@ public sealed class Viewer : Window
             ((Button)thumbnails.Children[i]).BorderBrush =
                 i == selected ? Brush(100, 180, 255) : Brush(45, 48, 56);
         Center();
+    }
+    void DeleteSelected()
+    {
+        if (selected < 0 || selected >= items.Count)
+            return;
+
+        int removedIndex = selected;
+        dragging = false;
+        viewport.ReleasePointerCaptures();
+        items.RemoveAt(removedIndex);
+        thumbnails.Children.RemoveAt(removedIndex);
+
+        if (items.Count > 0)
+        {
+            Select(Math.Min(removedIndex, items.Count - 1));
+            return;
+        }
+
+        selected = -1;
+        image.Source = null;
+        transform.ScaleX = transform.ScaleY = 1;
+        transform.TranslateX = transform.TranslateY = 0;
+        hint.Visibility = Visibility.Visible;
+        message.Text = "";
+        Center();
+        strip.ChangeView(0, null, null);
     }
     void Center()
     {
@@ -264,7 +310,7 @@ public sealed class Viewer : Window
                     Content = new Image { Source = bitmap, Stretch = Stretch.Uniform }
                 };
             int index = items.Count - 1;
-            button.Click += (_, _) => Select(index);
+            button.Click += (_, _) => Select(thumbnails.Children.IndexOf(button));
             thumbnails.Children.Add(button);
             Select(index);
         }
