@@ -73,3 +73,37 @@ Testing/
 *.user
 packages/
 obj/
+
+# C# / .NET build output
+[Bb]in/
+[Oo]bj/
+artifacts/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+*.nupkg
+*.snupkg
+
+# Visual Studio C++ build output and local state
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+ARM64/
+ipch/
+*.tlog/
+*.idb
+*.ipch
+*.iobj
+*.ipdb
+*.pch
+*.res
+*.exp
+*.lastbuildstate
+*.VC.db
+*.VC.VC.opendb
+*.suo
+*.sln.docstates
+*.vcxproj.user
+*.aps
