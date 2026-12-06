@@ -48,7 +48,17 @@ public sealed class Viewer : Window {
         strip.SizeChanged+=(_,_)=>Center();
         strip.PointerWheelChanged+=(_,e)=> { strip.ChangeView(Math.Clamp(strip.HorizontalOffset-e.GetCurrentPoint(strip).Properties.MouseWheelDelta*1.5,0,strip.ScrollableWidth),null,null); e.Handled=true; };
         root.KeyDown+=(_,e)=> { if(e.Key==VirtualKey.Left || e.Key==VirtualKey.Right) { Select(selected+(e.Key==VirtualKey.Right?1:-1)); e.Handled=true; } };
-        viewport.PointerWheelChanged+=(_,e)=> { transform.ScaleX=transform.ScaleY=Math.Clamp(transform.ScaleX*Math.Exp(e.GetCurrentPoint(viewport).Properties.MouseWheelDelta*.001),.1,16); e.Handled=true; };
+        viewport.PointerWheelChanged+=(_,e)=> {
+            if (selected < 0) return;
+            var point = e.GetCurrentPoint(image).Position;
+            double oldScale = transform.ScaleX;
+            double newScale = Math.Clamp(oldScale * Math.Exp(e.GetCurrentPoint(viewport).Properties.MouseWheelDelta * .001), .1, 16);
+            // RenderTransformOrigin is (.5, 0): preserve the image coordinate under the pointer.
+            transform.TranslateX += (oldScale - newScale) * (point.X - image.ActualWidth * .5);
+            transform.TranslateY += (oldScale - newScale) * point.Y;
+            transform.ScaleX = transform.ScaleY = newScale;
+            e.Handled = true;
+        };
         viewport.PointerPressed+=(_,e)=> { if(!e.GetCurrentPoint(viewport).Properties.IsLeftButtonPressed)return; dragging=true; previous=e.GetCurrentPoint(viewport).Position; viewport.CapturePointer(e.Pointer); };
         viewport.PointerMoved+=(_,e)=> { if(!dragging)return; var p=e.GetCurrentPoint(viewport).Position; transform.TranslateX+=p.X-previous.X; transform.TranslateY+=p.Y-previous.Y; previous=p; };
         viewport.PointerReleased+=(_,e)=> { dragging=false; viewport.ReleasePointerCaptures(); }; viewport.PointerCaptureLost+=(_,_)=>dragging=false;
