@@ -55,7 +55,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
     Renderer render3d, renderUV;
     Settings settings;
     std::shared_ptr<Model> model;
-    TextBlock status = label(L"FBXファイルを開くか、このウィンドウへドロップしてください。"),
+    TextBlock status = label(L"FBX・PMX・OBJファイルを開くか、このウィンドウへドロップしてください。"),
               empty = label(L"FBX VIEWER", 28), uvNotice = label(L"UV / TEXCOORD0", 12);
     Canvas hoverLayer;
     Border hover;
@@ -664,7 +664,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             com_ptr<IFileOpenDialog> dialog;
             check_hresult(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                            IID_PPV_ARGS(dialog.put())));
-            COMDLG_FILTERSPEC filters[] = {{L"FBX model", L"*.fbx"}};
+            COMDLG_FILTERSPEC filters[] = {{L"3Dモデル (FBX / PMX / OBJ)", L"*.fbx;*.pmx;*.obj"}};
             check_hresult(dialog->SetFileTypes(1, filters));
             DWORD options{};
             check_hresult(dialog->GetOptions(&options));
@@ -691,11 +691,11 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         try {
             auto items = co_await e.DataView().GetStorageItemsAsync();
             if (items.Size() != 1)
-                report(L"FBXファイルを1つだけドロップしてください。");
+                report(L"FBX・PMX・OBJファイルを1つだけドロップしてください。");
             else if (auto file = items.GetAt(0).try_as<Windows::Storage::StorageFile>())
                 load(std::filesystem::path(file.Path().c_str()));
             else
-                report(L"フォルダーではなくFBXファイルを選択してください。");
+                report(L"FBX・PMX・OBJファイルを選択してください。");
         } catch (hresult_error const &error) {
             fail(error.message());
         }

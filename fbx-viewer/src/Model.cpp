@@ -49,8 +49,8 @@ Model loadModel(std::filesystem::path const &path) {
     auto ext = path.extension().wstring();
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
-    if (ext != L".fbx")
-        throw std::runtime_error("Only .fbx files are supported.");
+    if (ext != L".fbx" && ext != L".pmx" && ext != L".obj")
+        throw std::runtime_error("Supported formats: FBX, PMX, OBJ.");
     // Read through a wide filesystem path so Japanese filenames work on Windows.
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file)
@@ -58,14 +58,21 @@ Model loadModel(std::filesystem::path const &path) {
     auto length = file.tellg();
     if (length <= 0 || length > 512LL * 1024 * 1024)
         throw std::runtime_error("File is empty or exceeds the 512 MiB limit.");
-    std::vector<char> bytes(static_cast<size_t>(length));
-    file.seekg(0);
-    file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    if (!file)
-        throw std::runtime_error("Could not read the complete file.");
     Assimp::Importer importer;
-    auto scene = importer.ReadFileFromMemory(bytes.data(), bytes.size(),
-                                             aiProcess_Triangulate | aiProcess_ValidateDataStructure, "fbx");
+    constexpr unsigned flags = aiProcess_Triangulate | aiProcess_ValidateDataStructure;
+    aiScene const *scene{};
+    if (ext == L".obj") {
+        // Assimp needs the OBJ's directory to resolve mtllib.
+        auto utf8 = path.u8string();
+        scene = importer.ReadFile(reinterpret_cast<char const *>(utf8.c_str()), flags);
+    } else {
+        std::vector<char> bytes(static_cast<size_t>(length));
+        file.seekg(0);
+        file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!file)
+            throw std::runtime_error("Could not read the complete file.");
+        scene = importer.ReadFileFromMemory(bytes.data(), bytes.size(), flags, ext == L".pmx" ? "pmx" : "fbx");
+    }
     if (!scene || !scene->mRootNode)
         throw std::runtime_error(importer.GetErrorString());
     Model result;
@@ -154,7 +161,7 @@ Model loadModel(std::filesystem::path const &path) {
     };
     visit(scene->mRootNode, aiMatrix4x4{});
     if (result.indices.empty())
-        throw std::runtime_error("No triangle meshes were found in the FBX.");
+        throw std::runtime_error("No triangle meshes were found in the model.");
     result.minimum = result.maximum = result.vertices.front().position;
     for (auto const &v : result.vertices) {
         result.minimum = {std::min(result.minimum.x, v.position.x), std::min(result.minimum.y, v.position.y),

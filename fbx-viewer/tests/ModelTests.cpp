@@ -87,6 +87,57 @@ void fixture(std::filesystem::path const &path, bool attributes, char const *for
     file.write(static_cast<char const *>(blob->data), static_cast<std::streamsize>(blob->size));
     require(file.good(), "Cannot write fixture");
 }
+// PMX 2.0, UTF-8, one-byte indices, one triangle bound to one bone.
+void pmxFixture(std::filesystem::path const &path) {
+    std::ofstream file(path, std::ios::binary);
+    auto write = [&](auto value) { file.write(reinterpret_cast<char const *>(&value), sizeof value); };
+    auto string = [&](std::string const &value) {
+        write(static_cast<int>(value.size()));
+        file << value;
+    };
+    file << "PMX ";
+    write(2.f);
+    file.write("\x08\x01\x00\x01\x01\x01\x01\x01\x01", 9);
+    string("Triangle");
+    string("");
+    string(std::string(512, ' '));
+    string("");
+    write(3);
+    for (Vec3 p : {Vec3{}, Vec3{1, 0, 0}, Vec3{0, 1, 0}}) {
+        write(p);
+        write(Vec3{0, 0, 1});
+        write(Vec2{p.x, p.y});
+        write(uint16_t{}); // BDEF1, bone 0
+        write(1.f);
+    }
+    write(3);
+    file.write("\0\1\2", 3);
+    write(1);
+    string("red.bmp");
+    write(1);
+    string("Face");
+    string("Face");
+    write(Color{});
+    write(Vec3{});
+    write(0.f);
+    write(Vec3{});
+    write(uint8_t{});
+    write(Color{});
+    write(0.f);
+    file.write("\0\xff\0\1\0", 5); // diffuse, sphere, sphere mode, shared toon, toon index
+    string("");
+    write(3);
+    write(1);
+    string("Root");
+    string("Root");
+    write(Vec3{});
+    write(uint8_t{255});
+    write(0);
+    write(uint16_t{});
+    write(Vec3{0, 1, 0});
+    for (int i = 0; i < 4; ++i)
+        write(0);
+}
 int main() {
     try {
         for (auto stage : {std::pair{"VS", "vs_5_0"}, std::pair{"PS", "ps_5_0"}, std::pair{"GS", "gs_5_0"}}) {
@@ -99,6 +150,21 @@ int main() {
         }
         std::filesystem::path directory = L"build/test-data";
         std::filesystem::create_directories(directory);
+        auto obj = directory / L"三角形.OBJ";
+        std::ofstream(directory / "test.mtl") << "newmtl Red\nKd 1 1 1\nmap_Kd red.bmp\n"
+                                                 "newmtl Green\nKd 0 1 0\nmap_Kd missing.png\n"
+                                                 "newmtl Blue\nKd 1 1 1\nmap_Kd blue.bmp\n";
+        std::ofstream(obj) << "mtllib test.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
+                              "usemtl Red\nf 1/1 2/2 3/3\nusemtl Green\nf 3/3 2/2 1/1\n"
+                              "usemtl Blue\nf 1/1 2/2 3/3\n";
+        auto pmx = directory / L"三角形.pmx";
+        pmxFixture(pmx);
+        for (auto const &input : {obj, pmx}) {
+            auto loaded = loadModel(input);
+            require(loaded.uvMask == 1 && !loaded.indices.empty(), "Missing triangle or UV");
+            if (input == pmx)
+                require(loaded.maxInfluences == 1, "Missing PMX weights");
+        }
         auto path = directory / L"日本語モデル.fbx";
         fixture(path, true);
         auto model = loadModel(path);
@@ -184,7 +250,9 @@ int main() {
         std::ofstream{empty};
         rejects([&] { loadModel(empty); });
         rejects([&] { loadModel(directory / L"missing.fbx"); });
-        rejects([&] { loadModel(directory / L"wrong.obj"); });
+        auto unsupported = directory / L"wrong.txt";
+        std::ofstream(unsupported) << "unsupported";
+        rejects([&] { loadModel(unsupported); });
         std::cout << "PASS: ASCII/binary FBX, Unicode path, hierarchy transform, UV channels, color, "
                      "generated normals, attribute mapping, and invalid input\n";
         return 0;
