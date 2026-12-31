@@ -138,8 +138,14 @@ void pmxFixture(std::filesystem::path const &path) {
     for (int i = 0; i < 4; ++i)
         write(0);
 }
-int main() {
+int wmain(int argc, wchar_t **argv) {
     try {
+        require(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)), "COM initialization failed");
+        for (int i = 1; i < argc; ++i) {
+            auto sample = loadModel(argv[i]);
+            std::cout << "Loaded " << sample.indices.size() / 3 << " triangles, "
+                      << sample.ranges.size() << " ranges, " << sample.textures.size() << " images\n";
+        }
         for (auto stage : {std::pair{"VS", "vs_5_0"}, std::pair{"PS", "ps_5_0"}, std::pair{"GS", "gs_5_0"}}) {
             Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
             auto hr = D3DCompile(shader, sizeof(shader) - 1, nullptr, nullptr, nullptr, stage.first,
@@ -150,6 +156,14 @@ int main() {
         }
         std::filesystem::path directory = L"build/test-data";
         std::filesystem::create_directories(directory);
+        unsigned char bmp[58] = {
+            'B','M',58,0,0,0,0,0,0,0,54,0,0,0,40,0,0,0,1,0,0,0,1,0,0,0,1,0,24,0,
+            0,0,0,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0};
+        std::ofstream(directory / "red.bmp", std::ios::binary)
+            .write(reinterpret_cast<char const *>(bmp), sizeof bmp);
+        std::swap(bmp[54], bmp[56]);
+        std::ofstream(directory / "blue.bmp", std::ios::binary)
+            .write(reinterpret_cast<char const *>(bmp), sizeof bmp);
         auto obj = directory / L"三角形.OBJ";
         std::ofstream(directory / "test.mtl") << "newmtl Red\nKd 1 1 1\nmap_Kd red.bmp\n"
                                                  "newmtl Green\nKd 0 1 0\nmap_Kd missing.png\n"
@@ -161,9 +175,23 @@ int main() {
         pmxFixture(pmx);
         for (auto const &input : {obj, pmx}) {
             auto loaded = loadModel(input);
-            require(loaded.uvMask == 1 && !loaded.indices.empty(), "Missing triangle or UV");
-            if (input == pmx)
+            require(loaded.uvMask == 1 && loaded.ranges.at(0).count == 3, "Missing triangle or UV");
+            require(loaded.materials.at(loaded.ranges[0].material).layers == std::vector<uint32_t>{0} &&
+                        loaded.textures.at(0).rgba == std::vector<uint8_t>{255, 0, 0, 255},
+                    "Texture decoding or material assignment failed");
+            if (input == obj) {
+                auto second = loaded.ranges.at(1);
+                auto green = loaded.materials.at(second.material);
+                require(second.first == 3 && green.layers.empty() && green.diffuse.g == 1 &&
+                            green.diffuse.r == 0, "Missing image fallback failed");
+                auto third = loaded.ranges.at(2);
+                require(loaded.textures.size() == 2 &&
+                            loaded.materials.at(third.material).layers == std::vector<uint32_t>{1} &&
+                            loaded.textures.at(1).rgba == std::vector<uint8_t>{0, 0, 255, 255},
+                        "Multiple material textures were not preserved");
+            } else {
                 require(loaded.maxInfluences == 1, "Missing PMX weights");
+            }
         }
         auto path = directory / L"日本語モデル.fbx";
         fixture(path, true);
@@ -253,7 +281,8 @@ int main() {
         auto unsupported = directory / L"wrong.txt";
         std::ofstream(unsupported) << "unsupported";
         rejects([&] { loadModel(unsupported); });
-        std::cout << "PASS: ASCII/binary FBX, Unicode path, hierarchy transform, UV channels, color, "
+        CoUninitialize();
+        std::cout << "PASS: OBJ/MTL, PMX, textures, ASCII/binary FBX, Unicode path, hierarchy transform, UV channels, color, "
                      "generated normals, attribute mapping, and invalid input\n";
         return 0;
     } catch (std::exception const &e) {

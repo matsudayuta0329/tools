@@ -18,7 +18,7 @@ struct GPUVertex {
 };
 struct alignas(16) Constants {
     XMFLOAT4X4 transform;
-    XMFLOAT4 centerRadius, eyeMode, viewport, scroll, options, pointColor;
+    XMFLOAT4 centerRadius, eyeMode, viewport, scroll, options, pointColor, diffuse;
 };
 
 winrt::com_ptr<ID3DBlob> compile(char const *entry, char const *target) {
@@ -102,6 +102,11 @@ void Renderer::initialize(winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel c
     raster.DepthBias = -2;
     raster.SlopeScaledDepthBias = -1;
     check_hresult(device_->CreateRasterizerState(&raster, wireRaster_.put()));
+    D3D11_SAMPLER_DESC sampler{};
+    sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+    sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    check_hresult(device_->CreateSamplerState(&sampler, sampler_.put()));
     D3D11_DEPTH_STENCIL_DESC depth{};
     depth.DepthEnable = true;
     depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
@@ -158,6 +163,7 @@ void Renderer::setModel(Model const *model, Settings const &settings) {
         indexCount_ = 0;
         vertices_ = nullptr;
         indices_ = nullptr;
+        textures_.clear();
         return;
     }
     auto indices = buffer(device_.get(), model->indices, D3D11_BIND_INDEX_BUFFER);
@@ -169,6 +175,22 @@ void Renderer::setModel(Model const *model, Settings const &settings) {
                         (v.uvMask & (1u << settings.uvChannel)) ? 1.f : 0.f});
     }
     auto vertices = buffer(device_.get(), data, D3D11_BIND_VERTEX_BUFFER);
+    decltype(textures_) textures(model->textures.size());
+    for (size_t i = 0; i < textures.size(); ++i) {
+        auto const &image = model->textures[i];
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = image.width;
+        desc.Height = image.height;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA pixels{image.rgba.data(), image.width * 4, 0};
+        winrt::com_ptr<ID3D11Texture2D> texture;
+        if (SUCCEEDED(device_->CreateTexture2D(&desc, &pixels, texture.put())))
+            device_->CreateShaderResourceView(texture.get(), nullptr, textures[i].put());
+    }
+    textures_ = std::move(textures);
     model_ = model;
     indices_ = std::move(indices);
     vertices_ = std::move(vertices);
@@ -283,7 +305,29 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
         // Rasterize the same triangles and interpolants in either world or UV space.
         context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->IASetIndexBuffer(indices_.get(), DXGI_FORMAT_R32_UINT, 0);
-        context_->DrawIndexed(indexCount_, 0, 0);
+        if (s.mode == Mode::Texture) {
+            auto sampler = sampler_.get();
+            context_->PSSetSamplers(0, 1, &sampler);
+            ID3D11ShaderResourceView *views[8]{};
+            for (auto const &range : model_->ranges) {
+                auto const &material = model_->materials[range.material];
+                auto color = material.diffuse;
+                cb.diffuse = {color.r, color.g, color.b, color.a};
+                UINT count = 0;
+                for (auto layer : material.layers)
+                    if (textures_[layer] && count < std::size(views))
+                        views[count++] = textures_[layer].get();
+                cb.options.y = static_cast<float>(count);
+                if (count)
+                    context_->PSSetShaderResources(0, count, views);
+                context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
+                context_->DrawIndexed(range.count, range.first, 0);
+            }
+            ID3D11ShaderResourceView *empty[8]{};
+            context_->PSSetShaderResources(0, 8, empty);
+        } else {
+            context_->DrawIndexed(indexCount_, 0, 0);
+        }
         if (s.wireframe) {
             cb.options.w = 1;
             context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);

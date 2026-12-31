@@ -48,6 +48,8 @@ class Renderer {
     winrt::com_ptr<ID3D11InputLayout> layout_;
     winrt::com_ptr<ID3D11Buffer> vertices_, indices_, constants_;
     winrt::com_ptr<ID3D11RasterizerState> raster_, wireRaster_;
+    winrt::com_ptr<ID3D11SamplerState> sampler_;
+    std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> textures_;
     winrt::com_ptr<ID3D11DepthStencilState> depthOn_, depthOff_;
     winrt::com_ptr<ID3D11BlendState> blend_;
 };

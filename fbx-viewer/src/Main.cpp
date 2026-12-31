@@ -130,9 +130,9 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         tools.Spacing(10);
         Grid::SetColumn(tools, 1);
         std::array<hstring, modeCount> modeNames{L"ソリッド", L"UVスクロール", L"頂点情報",
-                                                 L"半透明"};
+                                                 L"テクスチャ", L"半透明"};
         tools.Spacing(2);
-        for (auto mode : {Mode::Solid, Mode::Transparent, Mode::UVScroll, Mode::Attribute}) {
+        for (auto mode : {Mode::Solid, Mode::Texture, Mode::Transparent, Mode::UVScroll, Mode::Attribute}) {
             auto i = static_cast<int>(mode);
             auto button = modeButtons[i];
             button.Content(box_value(modeNames[i]));
@@ -406,6 +406,9 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             for (uint32_t i = 0; i < 3; ++i)
                 model->vertices[i].influences.push_back({i, 0.1f + 0.4f * i});
             model->indices = {0, 1, 2};
+            model->textures.push_back({1, 1, {0, 255, 0, 255}});
+            model->materials.push_back({{}, {0}});
+            model->ranges.push_back({0, 3, 0});
             model->minimum = {-1, -1, 0};
             model->maximum = {1, 1, 0};
             model->radius = 1.5f;
@@ -427,6 +430,10 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 auto outside = renderUV.sampleUvColor({0.2f, 0.2f}, settings, render3d.cameraEye());
                 if (outside.r > 0.12f || outside.g > 0.12f || outside.b > 0.15f)
                     throw hresult_error(E_FAIL, L"UV drawing escaped polygon bounds");
+                selectMode(static_cast<int>(Mode::Texture));
+                auto texel = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
+                if (texel.g < 0.95f || texel.r > 0.05f || texel.b > 0.05f)
+                    throw hresult_error(E_FAIL, L"Texture sampling failed");
                 selectMode(0);
                 auto surface = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (surface.r < 0.3f)
@@ -507,7 +514,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         content.Width(300);
         content.Children().Append(label(L"表示設定", 20));
         uvChannel = ComboBox();
-        uvChannel.Header(box_value(L"UVマップ（2D表示 / スクロール）"));
+        uvChannel.Header(box_value(L"UVマップ（2D表示 / テクスチャ / スクロール）"));
         for (int i = 0; i < 8; ++i)
             uvChannel.Items().Append(box_value(L"TEXCOORD" + to_hstring(i)));
         uvChannel.SelectedIndex(settings.uvChannel);
@@ -760,7 +767,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             report(hstring(path.filename().wstring()) + L"  |  " + to_hstring(model->vertices.size()) +
                    L" 頂点  ·  " + to_hstring(model->indices.size() / 3) + L" 三角形  ·  " +
                    to_hstring(model->meshes.size()) +
-                   L" メッシュ  |  頂点ホバー: 属性表示 / ダブルクリック: 全体表示");
+                   L" メッシュ  ·  " + to_hstring(model->textures.size()) + L" 枚のテクスチャ");
         } catch (hresult_error const &e) {
             restoreModel();
             fail(e.message());

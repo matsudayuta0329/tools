@@ -37,7 +37,21 @@ struct Vertex {
     bool hasTangents{}, generatedNormal{};
     std::vector<Influence> influences;
 };
+struct Texture {
+    uint32_t width{}, height{};
+    std::vector<uint8_t> rgba;
+};
+struct Material {
+    Color diffuse;
+    std::vector<uint32_t> layers;
+};
+struct DrawRange {
+    uint32_t first{}, count{}, material{};
+};
 struct Model {
+    std::vector<Texture> textures;
+    std::vector<Material> materials;
+    std::vector<DrawRange> ranges;
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<std::string> meshes;
@@ -51,6 +65,7 @@ enum class Mode {
     Solid,
     UVScroll,
     Attribute,
+    Texture,
     Transparent,
     Count
 };

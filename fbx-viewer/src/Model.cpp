@@ -12,6 +12,9 @@
 #include <sstream>
 #include <stdexcept>
 #include <Windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <unordered_map>
 
 namespace viewer {
 Vec3 operator+(Vec3 a, Vec3 b) {
@@ -36,7 +39,7 @@ Vec3 normalized(Vec3 a) {
 static Vec3 convert(aiVector3D a) {
     return {a.x, a.y, a.z};
 }
-static std::wstring boneName(char const *name) {
+static std::wstring fromUtf8(char const *name) {
     int length = MultiByteToWideChar(CP_UTF8, 0, name, -1, nullptr, 0);
     if (!length)
         return L"?";
@@ -45,6 +48,100 @@ static std::wstring boneName(char const *name) {
     value.pop_back();
     return value;
 }
+namespace {
+using Microsoft::WRL::ComPtr;
+
+Texture loadTexture(IWICImagingFactory *factory, aiTexture const *embedded,
+                    std::filesystem::path const &path, size_t remaining) {
+    Texture image;
+    auto allocate = [&](UINT w, UINT h) {
+        if (!w || !h || w > 16384 || h > 16384 || size_t(w) * h * 4 > remaining)
+            return false;
+        image.width = w;
+        image.height = h;
+        image.rgba.resize(size_t(w) * h * 4);
+        return true;
+    };
+    if (embedded && embedded->mHeight) {
+        if (!allocate(embedded->mWidth, embedded->mHeight))
+            return {};
+        for (size_t i = 0; i < image.rgba.size(); i += 4) {
+            auto pixel = embedded->pcData[i / 4];
+            image.rgba[i] = pixel.r;
+            image.rgba[i + 1] = pixel.g;
+            image.rgba[i + 2] = pixel.b;
+            image.rgba[i + 3] = pixel.a;
+        }
+        return image;
+    }
+    if (!factory)
+        return {};
+    ComPtr<IWICStream> stream;
+    if (FAILED(factory->CreateStream(&stream)))
+        return {};
+    if (embedded) {
+        if (FAILED(stream->InitializeFromMemory(reinterpret_cast<BYTE *>(embedded->pcData),
+                                                embedded->mWidth)))
+            return {};
+    } else if (FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_READ))) {
+        return {};
+    }
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICFormatConverter> converter;
+    UINT w{}, h{};
+    if (FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand,
+                                               &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h)) ||
+        FAILED(factory->CreateFormatConverter(&converter)) ||
+        FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
+                                     nullptr, 0, WICBitmapPaletteTypeCustom)) ||
+        !allocate(w, h) ||
+        FAILED(converter->CopyPixels(nullptr, w * 4, static_cast<UINT>(image.rgba.size()), image.rgba.data())))
+        return {};
+    return image;
+}
+
+void readMaterials(Model &model, aiScene const &scene, std::filesystem::path const &directory) {
+    ComPtr<IWICImagingFactory> factory;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+    std::unordered_map<std::string, int> cache;
+    size_t remaining = 512ull * 1024 * 1024;
+    model.materials.resize(scene.mNumMaterials);
+    for (unsigned i = 0; i < scene.mNumMaterials; ++i) {
+        auto &dest = model.materials[i];
+        auto source = scene.mMaterials[i];
+        aiColor3D color;
+        if (source->Get(AI_MATKEY_COLOR_DIFFUSE, color) == AI_SUCCESS)
+            dest.diffuse = {color.r, color.g, color.b, 1};
+        source->Get(AI_MATKEY_OPACITY, dest.diffuse.a);
+        auto type = source->GetTextureCount(aiTextureType_DIFFUSE) ? aiTextureType_DIFFUSE
+                                                                   : aiTextureType_BASE_COLOR;
+        auto count = source->GetTextureCount(type);
+        for (unsigned layer = 0; layer < count && dest.layers.size() < 8; ++layer) {
+            aiString name;
+            if (source->GetTexture(type, layer, &name) != AI_SUCCESS || !name.length)
+                continue;
+            auto [entry, added] = cache.try_emplace(name.C_Str(), -1);
+            if (added) {
+                auto embedded = scene.GetEmbeddedTexture(name.C_Str());
+                auto file = std::filesystem::path(fromUtf8(name.C_Str()));
+                auto image = loadTexture(factory.Get(), embedded, directory / file, remaining);
+                if (!embedded && image.rgba.empty() && file.has_parent_path())
+                    image = loadTexture(factory.Get(), nullptr, directory / file.filename(), remaining);
+                if (!image.rgba.empty()) {
+                    remaining -= image.rgba.size();
+                    entry->second = static_cast<int>(model.textures.size());
+                    model.textures.push_back(std::move(image));
+                }
+            }
+            if (entry->second >= 0)
+                dest.layers.push_back(static_cast<uint32_t>(entry->second));
+        }
+    }
+}
+} // namespace
+
 Model loadModel(std::filesystem::path const &path) {
     auto ext = path.extension().wstring();
     std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -76,6 +173,7 @@ Model loadModel(std::filesystem::path const &path) {
     if (!scene || !scene->mRootNode)
         throw std::runtime_error(importer.GetErrorString());
     Model result;
+    readMaterials(result, *scene, path.parent_path());
     std::function<void(aiNode const *, aiMatrix4x4)> visit;
     visit = [&](aiNode const *node, aiMatrix4x4 parent) {
         auto transform = parent * node->mTransformation;
@@ -127,7 +225,7 @@ Model loadModel(std::filesystem::path const &path) {
             for (unsigned b = 0; b < mesh->mNumBones; ++b) {
                 auto bone = mesh->mBones[b];
                 auto id = static_cast<uint32_t>(result.bones.size());
-                result.bones.push_back({meshIndex, b, boneName(bone->mName.C_Str())});
+                result.bones.push_back({meshIndex, b, fromUtf8(bone->mName.C_Str())});
                 for (unsigned w = 0; w < bone->mNumWeights; ++w) {
                     auto weight = bone->mWeights[w];
                     if (weight.mVertexId >= mesh->mNumVertices || !std::isfinite(weight.mWeight) ||
@@ -138,6 +236,7 @@ Model loadModel(std::filesystem::path const &path) {
                     result.maxInfluences = std::max(result.maxInfluences, vertex.influences.size());
                 }
             }
+            auto first = static_cast<uint32_t>(result.indices.size());
             for (unsigned f = 0; f < mesh->mNumFaces; ++f) {
                 auto const &face = mesh->mFaces[f];
                 if (face.mNumIndices != 3)
@@ -152,6 +251,9 @@ Model loadModel(std::filesystem::path const &path) {
                         result.vertices[index].normal = result.vertices[index].normal + normal;
                 }
             }
+            if (result.indices.size() > first)
+                result.ranges.push_back({first, static_cast<uint32_t>(result.indices.size() - first),
+                                         mesh->mMaterialIndex});
             if (!mesh->HasNormals())
                 for (size_t i = base; i < result.vertices.size(); ++i)
                     result.vertices[i].normal = normalized(result.vertices[i].normal);

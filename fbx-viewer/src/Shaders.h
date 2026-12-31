@@ -3,8 +3,10 @@ namespace viewer {
 inline constexpr char shader[] = R"(
 cbuffer Params : register(b0) {
     row_major float4x4 transform;
-    float4 centerRadius, eyeMode, viewport, scroll, options, pointColor;
+    float4 centerRadius, eyeMode, viewport, scroll, options, pointColor, diffuse;
 };
+Texture2D albedo[8] : register(t0);
+SamplerState wrapSampler : register(s0);
 struct Input { float3 position:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float hasUV:TEXCOORD1; };
 struct Output { float4 position:SV_POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float3 world:TEXCOORD1; float hasUV:TEXCOORD2; float2 pointCoord:TEXCOORD3; };
 Output VS(Input v) {
@@ -44,6 +46,24 @@ float4 PS(Output v):SV_TARGET {
             float checker=fmod(abs(floor(uv.x)+floor(uv.y)),2);
             color=lerp(lerp(float3(0.15,0.24,0.32),float3(0.42,0.65,0.73),checker),float3(0.9,0.96,1),gridLine);
         }
+    } else if(eyeMode.w>2.5) {
+        float4 texel=1;
+        if(options.y>0.5 && v.hasUV>0.5) {
+            float2 uv=float2(v.uv.x,1-v.uv.y);
+            texel=albedo[0].Sample(wrapSampler,uv);
+            // Composite in premultiplied form, then restore straight alpha for the blend state.
+            texel.rgb*=texel.a;
+            [unroll] for(int i=1;i<8;++i) {
+                if(i<options.y) {
+                    float4 layer=albedo[i].Sample(wrapSampler,uv);
+                    texel=float4(layer.rgb*layer.a,layer.a)+texel*(1-layer.a);
+                }
+            }
+            texel.rgb/=max(texel.a,0.00001);
+        }
+        float4 result=diffuse*texel;
+        clip(result.a-0.01);
+        return result;
     } else color=v.color.rgb;
     return float4(color,options.x);
 }
