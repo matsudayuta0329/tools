@@ -144,7 +144,22 @@ int wmain(int argc, wchar_t **argv) {
         for (int i = 1; i < argc; ++i) {
             auto sample = loadModel(argv[i]);
             std::cout << "Loaded " << sample.indices.size() / 3 << " triangles, "
-                      << sample.ranges.size() << " ranges, " << sample.textures.size() << " images\n";
+                      << sample.ranges.size() << " ranges, " << sample.textures.size() << " images, "
+                      << sample.failedTextures << " failed\n";
+            size_t bytes = 0;
+            for (size_t t = 0; t < sample.textures.size(); ++t) {
+                auto const &image = sample.textures[t];
+                bytes += image.rgba.size();
+                auto utf8 = std::filesystem::path(image.name).u8string();
+                std::cout << "Image " << t << " " << image.width << "x" << image.height << " "
+                          << reinterpret_cast<char const *>(utf8.c_str()) << " materials:";
+                for (size_t m = 0; m < sample.materials.size(); ++m)
+                    for (auto layer : sample.materials[m].layers)
+                        if (layer == t)
+                            std::cout << " " << m;
+                std::cout << "\n";
+            }
+            std::cout << "Decoded " << bytes / (1024 * 1024) << " MiB\n";
         }
         for (auto stage : {std::pair{"VS", "vs_5_0"}, std::pair{"PS", "ps_5_0"}, std::pair{"GS", "gs_5_0"}}) {
             Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
@@ -171,10 +186,11 @@ int wmain(int argc, wchar_t **argv) {
         auto obj = directory / L"三角形.OBJ";
         std::ofstream(directory / "test.mtl") << "newmtl Red\nKd 1 1 1\nmap_Kd red.bmp\n"
                                                  "newmtl Green\nKd 0 1 0\nmap_Kd missing.png\n"
-                                                 "newmtl Blue\nKd 1 1 1\nmap_Kd blue.bmp\n";
+                                                 "newmtl Blue\nKd 1 1 1\nmap_Kd blue.bmp\n"
+                                                 "newmtl Alias\nKd 1 1 1\nmap_Kd RED.BMP\n";
         std::ofstream(obj) << "mtllib test.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
                               "usemtl Red\nf 1/1 2/2 3/3\nusemtl Green\nf 3/3 2/2 1/1\n"
-                              "usemtl Blue\nf 1/1 2/2 3/3\n";
+                              "usemtl Blue\nf 1/1 2/2 3/3\nusemtl Alias\nf 1/1 2/2 3/3\n";
         auto pmx = directory / L"三角形.pmx";
         pmxFixture(pmx);
         for (auto const &input : {obj, pmx}) {
@@ -185,6 +201,9 @@ int wmain(int argc, wchar_t **argv) {
                     "Texture decoding or material assignment failed");
             if (input == obj) {
                 auto second = loaded.ranges.at(1);
+                require(loaded.failedTextures == 1 && loaded.materials.at(loaded.ranges.at(3).material).layers ==
+                            loaded.materials.at(loaded.ranges.at(0).material).layers,
+                        "Texture aliases or missing image count incorrect");
                 auto green = loaded.materials.at(second.material);
                 require(second.first == 3 && green.layers.empty() && green.diffuse.g == 1 &&
                             green.diffuse.r == 0, "Missing image fallback failed");

@@ -58,6 +58,7 @@ struct DrawRange {
 };
 struct Model {
     std::vector<Texture> textures;
+    size_t failedTextures{};
     std::vector<Material> materials;
     std::vector<DrawRange> ranges;
     std::vector<Vertex> vertices;

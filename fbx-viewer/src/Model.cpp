@@ -108,7 +108,36 @@ void readMaterials(Model &model, aiScene const &scene, std::filesystem::path con
     ComPtr<IWICImagingFactory> factory;
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
     std::unordered_map<std::string, int> cache;
-    size_t remaining = 512ull * 1024 * 1024;
+    std::unordered_map<std::filesystem::path, int> externalFiles;
+    size_t remaining = 1024ull * 1024 * 1024;
+    auto readImage = [&](aiString const &name) -> int {
+        auto embedded = scene.GetEmbeddedTexture(name.C_Str());
+        auto file = std::filesystem::path(fromUtf8(name.C_Str()));
+        auto path = directory / file;
+        if (!embedded) {
+            // Resolve the actual file before charging it against the decoded image budget.
+            // PMX materials can refer to one Windows file with different case or separators.
+            std::error_code error;
+            auto resolved = std::filesystem::canonical(path, error);
+            if (error && file.has_parent_path())
+                resolved = std::filesystem::canonical(directory / file.filename(), error);
+            if (error)
+                return -1;
+            path = std::move(resolved);
+            if (auto it = externalFiles.find(path); it != externalFiles.end())
+                return it->second;
+        }
+        auto image = loadTexture(factory.Get(), embedded, path, remaining);
+        if (image.rgba.empty())
+            return -1;
+        image.name = path.filename().wstring();
+        remaining -= image.rgba.size();
+        auto index = static_cast<int>(model.textures.size());
+        model.textures.push_back(std::move(image));
+        if (!embedded)
+            externalFiles.emplace(path, index);
+        return index;
+    };
     model.materials.resize(scene.mNumMaterials);
     for (unsigned i = 0; i < scene.mNumMaterials; ++i) {
         auto &dest = model.materials[i];
@@ -126,17 +155,9 @@ void readMaterials(Model &model, aiScene const &scene, std::filesystem::path con
                 continue;
             auto [entry, added] = cache.try_emplace(name.C_Str(), -1);
             if (added) {
-                auto embedded = scene.GetEmbeddedTexture(name.C_Str());
-                auto file = std::filesystem::path(fromUtf8(name.C_Str()));
-                auto image = loadTexture(factory.Get(), embedded, directory / file, remaining);
-                if (!embedded && image.rgba.empty() && file.has_parent_path())
-                    image = loadTexture(factory.Get(), nullptr, directory / file.filename(), remaining);
-                if (!image.rgba.empty()) {
-                    image.name = file.filename().wstring();
-                    remaining -= image.rgba.size();
-                    entry->second = static_cast<int>(model.textures.size());
-                    model.textures.push_back(std::move(image));
-                }
+                entry->second = readImage(name);
+                if (entry->second < 0)
+                    ++model.failedTextures;
             }
             if (entry->second >= 0)
                 dest.layers.push_back(static_cast<uint32_t>(entry->second));
