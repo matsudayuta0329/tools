@@ -31,17 +31,7 @@ void GS(point Output input[1],inout TriangleStream<Output> stream) {
 float4 PS(Output v):SV_TARGET {
     if(options.w>0.5 && dot(v.pointCoord,v.pointCoord)>1) discard;
     float3 color;
-    if(options.w==1) {
-        if(viewport.z>0.5 && eyeMode.w>2.5) {
-            float brightness=0;
-            if(options.y>0.5 && all(v.uv.xy>=0) && all(v.uv.xy<=1)) {
-                float4 bg=albedo[0].SampleLevel(wrapSampler,float2(v.uv.x,1-v.uv.y),0);
-                brightness=dot(bg.rgb,float3(0.299,0.587,0.114))*bg.a;
-            }
-            if(brightness<0.5) return float4(0.35,0.92,1,1);
-        }
-        return float4(0.05,0.07,0.10,1);
-    }
+    if(options.w==1) return float4(0.5,0.5,0.5,1);
     if(options.w>1.5) color=pointColor.rgb;
     else if(eyeMode.w<0.5) {
         float3 n=normalize(v.normal);

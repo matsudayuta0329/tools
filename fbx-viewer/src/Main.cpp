@@ -492,9 +492,11 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 auto hasEdge = [&](float u) {
                     float step = 1.3f / static_cast<float>(std::min(right.ActualWidth(), right.ActualHeight()) *
                                                           right.CompositionScaleX());
-                    for (int i : {0, -1, 1})
-                        if (renderUV.sampleColor({u + i * step, 0.6f}, settings, render3d.cameraEye()).b > 0.9f)
+                    for (int i : {0, -1, 1}) {
+                        auto pixel = renderUV.sampleColor({u + i * step, 0.6f}, settings, render3d.cameraEye());
+                        if (std::abs(pixel.r - 0.5f) < 0.01f && pixel.r == pixel.g && pixel.g == pixel.b)
                             return true;
+                    }
                     return false;
                 };
                 bool both = hasEdge(0.5f) && hasEdge(0.1f);
