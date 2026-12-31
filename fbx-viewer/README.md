@@ -92,6 +92,7 @@ Windows 10 バージョン2004（19041）以降 / Windows 11、x64向けのデ�
 - 右上で「ソリッド」「テクスチャ」「半透明」「UVスクロール」「頂点情報」を切り替えます。「表示設定 → ワイヤーフレームを重ねる」は全モード共通で、モードを切り替えても設定を保持します。
 - OBJの材質は参照先のMTLから読み込みます。外部画像はモデルからの相対パス、またはモデルと同じフォルダーに配置してください。FBXの埋め込み画像にも対応します。PNG・JPEG・BMPなどWindows Imaging Componentで読める画像を使用します。モデルの画像は展開後の合計で1 GiB、各辺16384ピクセルまでです。同じファイルを指す大文字・小文字違いの参照は共有します。
 - 「表示設定」の「全体を表示」で両方のビューをリセットします。
+- モデルの読み込み時に画像の展開または3D表示用のGPU転送に失敗すると、ステータス欄に失敗した枚数を表示します。UVビューは選択された背景画像だけをGPUに転送します。
 - UVの展開に使うチャンネルは「表示設定 → UVマップ」で切り替えます。ビュー上に常設の選択欄は置きません。頂点情報モードでは同じポップアップ内の「頂点情報」からTEXCOORD0〜7 / COLOR0〜7などを直接選びます。
 - 頂点情報ではNORMAL、POSITION、TEXCOORD0〜7、SV_VertexID、TANGENT、BINORMAL、COLOR0〜7、BLENDWEIGHT、BLENDINDICESを選べます。値のない属性はマゼンタで表示します。
 - NORMAL / TANGENT / BINORMALは−1〜1をRGBの0〜1へ変換します。POSITIONはモデル全体の境界範囲、SV_VertexIDは読み込み後の頂点順で正規化します。TEXCOORD / COLORは0〜1に制限して色へ変換します。無彩色はRGBの輝度です。ホバー情報には色変換前の数値を表示します。
@@ -136,6 +137,8 @@ FBX内のメッシュをノード変換込みで同時に表示します。モ�
 ./scripts/smoke-test.ps1 -Configuration Debug
 # 頂点ホバー・左右ビュー切り替え・表示モード変更を60フレーム検証
 ./scripts/smoke-test.ps1 -Configuration Release -Hover
+# 実際のモデルの読み込みとテクスチャのGPU転送、左右ビューの描画を確認
+./scripts/smoke-test.ps1 -Configuration Release -ModelPath ./build/test-data/三角形.pmx
 ```
 
 起動テストは実アプリを `--smoke-test` 付きで起動し、両方のビューを描画できた場合に終了コード0で閉じます。起動時の診断情報は実行ファイルと同じフォルダーの `startup.log` に記録します。

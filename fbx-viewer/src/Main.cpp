@@ -15,6 +15,7 @@
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <microsoft.ui.xaml.window.h>
 #include <shobjidl.h>
+#include <shellapi.h>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -31,6 +32,7 @@ using namespace viewer;
 
 namespace {
 bool smokeTest{};
+std::filesystem::path smokeModel;
 bool hoverTest{};
 int exitStatus{};
 void startupLog(std::wstring const &message) {
@@ -220,6 +222,10 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 renderUV.initialize(right, true);
                 ready = true;
                 resize();
+                if (!smokeModel.empty()) {
+                    selectMode(static_cast<int>(Mode::Texture));
+                    load(smokeModel);
+                }
                 timer.Start();
             });
         });
@@ -242,7 +248,16 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 if (hoverTest) {
                     runHoverTest();
                 }
-                if (smokeTest) {
+                if (smokeTest && (smokeModel.empty() || model)) {
+                    if (model) {
+                        startupLog(L"Texture smoke test: " + std::to_wstring(model->textures.size()) +
+                                   L" images, " + std::to_wstring(model->failedTextures) + L" read failures, " +
+                                   std::to_wstring(render3d.failedUploads()) + L" GPU upload failures");
+                        if (model->failedTextures || render3d.failedUploads()) {
+                            fail(L"Texture smoke test failed");
+                            return;
+                        }
+                    }
                     startupLog(L"Startup smoke test passed: both viewports rendered");
                     exitStatus = 0;
                     window.Close();
@@ -956,6 +971,8 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             backgroundName = L"";
             settings.backgroundIndex = -1;
             settings.influenceSlot = 0;
+            if (smokeTest && !model->textures.empty())
+                settings.backgroundIndex = static_cast<int>(model->textures.size() - 1);
             refreshSettings();
             refreshColors();
             if (model->uvMask && !(model->uvMask & (1u << settings.uvChannel)))
@@ -970,10 +987,12 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             updateUVNotice();
             dirty = true;
             window.Title(L"FBX Viewer — " + hstring(path.filename().wstring()));
+            auto failures = model->failedTextures + render3d.failedUploads();
             report(hstring(path.filename().wstring()) + L"  |  " + to_hstring(model->vertices.size()) +
                    L" 頂点  ·  " + to_hstring(model->indices.size() / 3) + L" 三角形  ·  " +
                    to_hstring(model->meshes.size()) +
-                   L" メッシュ  ·  " + to_hstring(model->textures.size()) + L" 枚のテクスチャ");
+                   L" メッシュ  ·  " + to_hstring(model->textures.size()) + L" 枚のテクスチャ" +
+                   (failures ? L"（読込・転送失敗 " + to_hstring(failures) + L" 枚）" : hstring{}));
         } catch (hresult_error const &e) {
             restoreModel();
             fail(e.message());
@@ -1024,6 +1043,18 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     try {
         smokeTest = std::wstring_view(commandLine) == L"--smoke-test";
+        if (std::wstring_view(commandLine).starts_with(L"--smoke-test ")) {
+            int count{};
+            auto args = CommandLineToArgvW(GetCommandLineW(), &count);
+            if (!args)
+                return 1;
+            if (count == 3)
+                smokeModel = args[2];
+            LocalFree(args);
+            if (smokeModel.empty())
+                return 1;
+            smokeTest = true;
+        }
         hoverTest = std::wstring_view(commandLine) == L"--hover-test";
         exitStatus = smokeTest || hoverTest ? 1 : 0;
         init_apartment(apartment_type::single_threaded);

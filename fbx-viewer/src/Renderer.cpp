@@ -184,7 +184,12 @@ void Renderer::resize(float width, float height, float scale) {
     check_hresult(device_->CreateTexture2D(&desc, nullptr, depth.put()));
     check_hresult(device_->CreateDepthStencilView(depth.get(), nullptr, depthView_.put()));
 }
+size_t Renderer::failedUploads() const {
+    return std::count_if(textures_.begin(), textures_.end(), [](auto const &view) { return !view; });
+}
 void Renderer::setModel(Model const *model, Settings const &settings) {
+    uvBackground_ = nullptr;
+    uvBackgroundIndex_ = -1;
     if (!model) {
         model_ = nullptr;
         indexCount_ = 0;
@@ -202,7 +207,8 @@ void Renderer::setModel(Model const *model, Settings const &settings) {
                         (v.uvMask & (1u << settings.uvChannel)) ? 1.f : 0.f});
     }
     auto vertices = buffer(device_.get(), data, D3D11_BIND_VERTEX_BUFFER);
-    decltype(textures_) textures(model->textures.size());
+    // The UV view uses just one background. Avoid duplicating the full 3D texture set on its device.
+    decltype(textures_) textures(uv_ ? 0 : model->textures.size());
     for (size_t i = 0; i < textures.size(); ++i)
         textures[i] = uploadImage(device_.get(), model->textures[i]);
     textures_ = std::move(textures);
@@ -338,8 +344,14 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
             context_->PSSetSamplers(0, 1, &sampler);
             if (uv_ && s.backgroundIndex >= 0) {
                 auto index = static_cast<size_t>(s.backgroundIndex);
-                auto backgroundView = index < textures_.size() ? textures_[index].get()
-                                                               : externalBackground_.get();
+                auto backgroundView = externalBackground_.get();
+                if (index < model_->textures.size()) {
+                    if (uvBackgroundIndex_ != s.backgroundIndex) {
+                        uvBackground_ = uploadImage(device_.get(), model_->textures[index]);
+                        uvBackgroundIndex_ = s.backgroundIndex;
+                    }
+                    backgroundView = uvBackground_.get();
+                }
                 if (backgroundView) {
                     auto quad = backgroundQuad_.get();
                     cb.diffuse = {1, 1, 1, 1};

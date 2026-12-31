@@ -14,6 +14,7 @@ class Renderer {
     void initialize(winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel const &panel, bool uv);
     void resize(float width, float height, float scale);
     void setModel(Model const *model, Settings const &settings);
+    size_t failedUploads() const;
     void updateColors(Settings const &settings);
     void setBackground(Texture const &image);
     void clearBackground() { externalBackground_ = nullptr; }
@@ -55,6 +56,8 @@ class Renderer {
     winrt::com_ptr<ID3D11SamplerState> sampler_;
     std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> textures_;
     winrt::com_ptr<ID3D11ShaderResourceView> externalBackground_;
+    winrt::com_ptr<ID3D11ShaderResourceView> uvBackground_;
+    int uvBackgroundIndex_{-1};
     winrt::com_ptr<ID3D11Buffer> backgroundQuad_;
     winrt::com_ptr<ID3D11DepthStencilState> depthOn_, depthOff_;
     winrt::com_ptr<ID3D11BlendState> blend_;
