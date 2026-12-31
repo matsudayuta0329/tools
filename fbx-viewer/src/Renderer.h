@@ -30,6 +30,7 @@ class Renderer {
     std::optional<size_t> pick(float x, float y, Settings const &settings) const;
 
   private:
+    std::vector<DrawRange> visibleRanges(Settings const &settings) const;
     DirectX::XMMATRIX matrix() const;
     Vec3 eye() const;
     Model const *model_{};

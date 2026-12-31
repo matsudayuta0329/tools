@@ -85,6 +85,8 @@ Texture loadTexture(IWICImagingFactory *factory, aiTexture const *embedded,
             return {};
     } else if (FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_READ))) {
         return {};
+    } else {
+        image.sourcePath = path;
     }
     ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;
@@ -264,7 +266,7 @@ Model loadModel(std::filesystem::path const &path) {
             }
             if (result.indices.size() > first)
                 result.ranges.push_back({first, static_cast<uint32_t>(result.indices.size() - first),
-                                         mesh->mMaterialIndex});
+                                         mesh->mMaterialIndex, base, mesh->mNumVertices});
             if (!mesh->HasNormals())
                 for (size_t i = base; i < result.vertices.size(); ++i)
                     result.vertices[i].normal = normalized(result.vertices[i].normal);

@@ -285,6 +285,11 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         dirty = true;
     }
     void updateUVNotice() {
+        if (model && settings.mode == Mode::Texture &&
+            settings.backgroundIndex == static_cast<int>(model->textures.size())) {
+            uvNotice.Text(L"この画像を参照するUVはありません");
+            return;
+        }
         uvNotice.Text(model && !(model->uvMask & (1u << settings.uvChannel)) ? L"このUVチャンネルはありません"
                                                                              : L"UV VIEW");
     }
@@ -429,7 +434,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             model->indices = {0, 1, 2};
             model->textures.push_back({1, 1, {0, 255, 0, 255}});
             model->materials.push_back({{}, {0}});
-            model->ranges.push_back({0, 3, 0});
+            model->ranges.push_back({0, 3, 0, 0, 3});
             model->minimum = {-1, -1, 0};
             model->maximum = {1, 1, 0};
             model->radius = 1.5f;
@@ -486,7 +491,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                     multi.vertices.push_back(vertex);
                 }
                 multi.indices.insert(multi.indices.end(), {3, 4, 5});
-                multi.ranges.push_back({3, 3, 1});
+                multi.ranges.push_back({3, 3, 1, 3, 3});
                 renderUV.setModel(&multi, settings);
                 settings.backgroundIndex = 1;
                 auto hasEdge = [&](float u) {
@@ -499,12 +504,30 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                     }
                     return false;
                 };
-                bool both = hasEdge(0.5f) && hasEdge(0.1f);
+                bool filtered = !hasEdge(0.5f) && hasEdge(0.1f);
+                Point probePoint{static_cast<float>(right.ActualWidth() / 2),
+                                 static_cast<float>(right.ActualHeight() / 2)};
+                bool hidden = !renderUV.pick(probePoint.X, probePoint.Y, settings);
+                settings.showVertices = true;
+                settings.selectedVertex = 0;
+                auto pixel = renderUV.sampleColor({0.5f, 0.5f}, settings, render3d.cameraEye());
+                hidden = hidden && pixel.r > 0.95f && pixel.g < 0.05f && pixel.b < 0.05f;
+                settings.selectedVertex.reset();
+                settings.showVertices = false;
+                settings.backgroundIndex = 0;
+                bool switched = hasEdge(0.5f) && !hasEdge(0.1f) &&
+                                renderUV.pick(probePoint.X, probePoint.Y, settings) == 0;
+                settings.backgroundIndex = 2;
+                bool unrelated = !hasEdge(0.5f) && !hasEdge(0.1f);
+                multi.materials[1].layers.push_back(0);
+                settings.backgroundIndex = 0;
+                bool shared = hasEdge(0.5f) && hasEdge(0.1f);
                 settings.backgroundIndex = -1;
+                bool both = hasEdge(0.5f) && hasEdge(0.1f);
                 renderUV.setModel(model.get(), settings);
-                if (!both)
-                    throw hresult_error(E_FAIL, L"UV edges missing at original coordinates");
-                startupLog(L"All material UV edges over one background passed");
+                if (!filtered || !hidden || !switched || !unrelated || !shared || !both)
+                    throw hresult_error(E_FAIL, L"UV texture filtering failed");
+                startupLog(L"Gray UV edges, texture filtering, vertex visibility and picking passed");
                 selectMode(0);
                 auto surface = renderUV.sampleColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (surface.r < 0.3f)
@@ -594,6 +617,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         if (closed || selected < 0 || selected >= modeCount)
             return;
         settings.mode = static_cast<Mode>(selected);
+        updateUVNotice();
         for (int i = 0; i < modeCount; ++i)
             modeButtons[i].IsChecked(i == selected);
         hideVertexHover();
@@ -691,6 +715,8 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 if (index >= 0) {
                     ++backgroundGeneration;
                     settings.backgroundIndex = index - 1;
+                    hideVertexHover();
+                    updateUVNotice();
                     dirty = true;
                 }
             });
@@ -799,27 +825,46 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         settingsFlyout.Content(scroll);
     }
     fire_and_forget loadBackground(std::filesystem::path path) {
+        if (!model)
+            co_return;
         auto lifetime = shared_from_this();
         auto generation = ++backgroundGeneration;
+        auto current = model;
+        int match = -1;
         apartment_context ui;
         Texture image;
         co_await resume_background();
         try {
-            image = loadImage(path);
+            for (size_t i = 0; i < current->textures.size(); ++i) {
+                auto const &source = current->textures[i].sourcePath;
+                std::error_code error;
+                if (!source.empty() && std::filesystem::equivalent(source, path, error)) {
+                    match = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (match < 0)
+                image = loadImage(path);
         } catch (...) {
             image = {};
         }
         co_await ui;
-        if (closed || !model || generation != backgroundGeneration)
+        if (closed || model != current || generation != backgroundGeneration)
             co_return;
         guarded([&] {
-            if (image.rgba.empty()) {
-                fail(L"背景画像を読み込めませんでした。");
-                return;
+            if (match >= 0) {
+                settings.backgroundIndex = match;
+            } else {
+                if (image.rgba.empty()) {
+                    fail(L"背景画像を読み込めませんでした。");
+                    return;
+                }
+                renderUV.setBackground(image);
+                backgroundName = hstring(image.name);
+                settings.backgroundIndex = static_cast<int>(model->textures.size());
             }
-            renderUV.setBackground(image);
-            backgroundName = hstring(image.name);
-            settings.backgroundIndex = static_cast<int>(model->textures.size());
+            hideVertexHover();
+            updateUVNotice();
             refreshSettings();
             dirty = true;
         });

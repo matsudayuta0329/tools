@@ -189,6 +189,9 @@ int wmain(int argc, wchar_t **argv) {
                 require(second.first == 3 && green.layers.empty() && green.diffuse.g == 1 &&
                             green.diffuse.r == 0, "Missing image fallback failed");
                 auto third = loaded.ranges.at(2);
+                require(third.firstVertex == 6 && third.vertexCount == 3 &&
+                            std::filesystem::equivalent(loaded.textures.at(1).sourcePath, directory / "blue.bmp"),
+                        "Texture source or mesh vertex range missing");
                 require(loaded.textures.size() == 2 &&
                             loaded.materials.at(third.material).layers == std::vector<uint32_t>{1} &&
                             loaded.textures.at(1).rgba == std::vector<uint8_t>{0, 0, 255, 255},

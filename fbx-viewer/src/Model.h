@@ -42,6 +42,7 @@ struct Texture {
     uint32_t width{}, height{};
     std::vector<uint8_t> rgba;
     std::wstring name;
+    std::filesystem::path sourcePath;
 };
 inline constexpr unsigned maxTextureLayers = 20;
 struct Material {
@@ -50,6 +51,10 @@ struct Material {
 };
 struct DrawRange {
     uint32_t first{}, count{}, material{};
+    uint32_t firstVertex{}, vertexCount{};
+    bool contains(size_t vertex) const {
+        return vertex >= firstVertex && vertex - firstVertex < vertexCount;
+    }
 };
 struct Model {
     std::vector<Texture> textures;

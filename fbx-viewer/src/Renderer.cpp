@@ -278,6 +278,19 @@ void Renderer::zoom(float delta) {
     else
         distance_ = std::clamp(distance_ * std::exp(-delta * 0.001f), 0.02f, 1000.f);
 }
+std::vector<DrawRange> Renderer::visibleRanges(Settings const &s) const {
+    if (!uv_ || s.mode != Mode::Texture || s.backgroundIndex < 0)
+        return {{0, indexCount_, 0, 0, static_cast<uint32_t>(model_->vertices.size())}};
+    if (static_cast<size_t>(s.backgroundIndex) >= model_->textures.size())
+        return {};
+    std::vector<DrawRange> ranges;
+    for (auto const &range : model_->ranges) {
+        auto const &layers = model_->materials[range.material].layers;
+        if (std::find(layers.begin(), layers.end(), static_cast<uint32_t>(s.backgroundIndex)) != layers.end())
+            ranges.push_back(range);
+    }
+    return ranges;
+}
 void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEye) {
     if (!targetView_)
         return;
@@ -360,12 +373,14 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
         } else {
             context_->DrawIndexed(indexCount_, 0, 0);
         }
+        auto ranges = visibleRanges(s);
         // UV edges stay visible over the selected image, regardless of the 3D wireframe toggle.
         if (s.wireframe || (uv_ && s.mode == Mode::Texture)) {
             cb.options.w = 1;
             context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
             context_->RSSetState(wireRaster_.get());
-            context_->DrawIndexed(indexCount_, 0, 0);
+            for (auto const &range : ranges)
+                context_->DrawIndexed(range.count, range.first, 0);
             context_->RSSetState(raster_.get());
         }
         if (s.mode == Mode::Texture) {
@@ -378,9 +393,14 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
             context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
             context_->GSSetShader(pointShader_.get(), nullptr, 0);
             context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
-            context_->Draw(static_cast<UINT>(model_->vertices.size()), 0);
+            bool showSelection = false;
+            for (auto const &range : ranges) {
+                context_->Draw(range.vertexCount, range.firstVertex);
+                if (s.selectedVertex && range.contains(*s.selectedVertex))
+                    showSelection = true;
+            }
             // Draw last so coincident vertices cannot cover the selected point.
-            if (s.selectedVertex && *s.selectedVertex < model_->vertices.size()) {
+            if (showSelection) {
                 cb.pointColor = {0.f, 0.35f, 1.f, 1.f};
                 cb.options.z = std::max(8.f, s.pointSize) * scale_;
                 context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
@@ -435,25 +455,27 @@ std::optional<size_t> Renderer::pick(float x, float y, Settings const &s) const 
     closest *= closest;
     float nearestDepth = std::numeric_limits<float>::max();
     std::optional<size_t> found;
-    for (size_t i = 0; i < model_->vertices.size(); ++i) {
-        auto const &v = model_->vertices[i];
-        if (uv_ && !(v.uvMask & (1u << s.uvChannel)))
-            continue;
-        auto p = uv_ ? Vec3{v.uv[s.uvChannel].x, v.uv[s.uvChannel].y, 0}
-                     : (v.position - model_->center) * (1 / model_->radius);
-        auto clip = XMVector4Transform(XMVectorSet(p.x, p.y, p.z, 1), m);
-        float w = XMVectorGetW(clip);
-        if (w <= 0)
-            continue;
-        XMFLOAT3 ndc;
-        XMStoreFloat3(&ndc, clip / w);
-        if (ndc.z < 0 || ndc.z > 1)
-            continue;
-        float dx = (ndc.x + 1) * width_ / 2 - x, dy = (1 - ndc.y) * height_ / 2 - y, d = dx * dx + dy * dy;
-        if (d < closest - 0.25f || (d <= closest + 0.25f && ndc.z < nearestDepth)) {
-            closest = d;
-            nearestDepth = ndc.z;
-            found = i;
+    for (auto const &range : visibleRanges(s)) {
+        for (size_t i = range.firstVertex; range.contains(i); ++i) {
+            auto const &v = model_->vertices[i];
+            if (uv_ && !(v.uvMask & (1u << s.uvChannel)))
+                continue;
+            auto p = uv_ ? Vec3{v.uv[s.uvChannel].x, v.uv[s.uvChannel].y, 0}
+                         : (v.position - model_->center) * (1 / model_->radius);
+            auto clip = XMVector4Transform(XMVectorSet(p.x, p.y, p.z, 1), m);
+            float w = XMVectorGetW(clip);
+            if (w <= 0)
+                continue;
+            XMFLOAT3 ndc;
+            XMStoreFloat3(&ndc, clip / w);
+            if (ndc.z < 0 || ndc.z > 1)
+                continue;
+            float dx = (ndc.x + 1) * width_ / 2 - x, dy = (1 - ndc.y) * height_ / 2 - y, d = dx * dx + dy * dy;
+            if (d < closest - 0.25f || (d <= closest + 0.25f && ndc.z < nearestDepth)) {
+                closest = d;
+                nearestDepth = ndc.z;
+                found = i;
+            }
         }
     }
     if (!found || uv_ || s.mode == Mode::Transparent)
