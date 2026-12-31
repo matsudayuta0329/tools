@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,7 @@ struct Settings {
     Attribute attribute{Attribute::Normal};
     int attributeChannel{}, uvChannel{};
     size_t influenceSlot{};
+    std::optional<size_t> selectedVertex;
     int backgroundIndex{-1}; // Model texture index, or textures.size() for an external image.
     bool grayscale{}, showVertices{}, wireframe{}, tileTextures{true};
     float pointSize{4}, speed{0.2f}, grid{10};

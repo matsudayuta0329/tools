@@ -390,6 +390,13 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
             context_->GSSetShader(pointShader_.get(), nullptr, 0);
             context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
             context_->Draw(static_cast<UINT>(model_->vertices.size()), 0);
+            // Draw last so coincident vertices cannot cover the selected point.
+            if (s.selectedVertex && *s.selectedVertex < model_->vertices.size()) {
+                cb.pointColor = {0.f, 0.35f, 1.f, 1.f};
+                cb.options.z = std::max(8.f, s.pointSize) * scale_;
+                context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
+                context_->Draw(1, static_cast<UINT>(*s.selectedVertex));
+            }
             context_->GSSetShader(nullptr, nullptr, 0);
         }
     }

@@ -74,6 +74,11 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
     struct Drag {
         bool active{}, pan{};
         Point last{};
+        bool moved{};
+        bool exceedsClickDistance(Point p) const {
+            float dx = p.X - last.X, dy = p.Y - last.Y;
+            return dx * dx + dy * dy > 9.f;
+        }
     } drag3d, dragUV;
 
     void report(hstring const &text) {
@@ -295,6 +300,12 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         }
         dirty = true;
     }
+    void selectVertex(Renderer const &renderer, Point p) {
+        if (!settings.showVertices || !model)
+            return;
+        settings.selectedVertex = renderer.pick(p.X, p.Y, settings);
+        dirty = true;
+    }
     void bindPointer(SwapChainPanel const &panel, Renderer &renderer, Drag &drag) {
         panel.PointerPressed(
             [this, &renderer, &drag, panel](auto const &, Input::PointerRoutedEventArgs const &e) {
@@ -315,6 +326,9 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 guarded([&] {
                     auto p = e.GetCurrentPoint(panel).Position();
                     if (drag.active) {
+                        if (!drag.moved && !drag.pan && settings.showVertices && !drag.exceedsClickDistance(p))
+                            return;
+                        drag.moved = true;
                         float dx = p.X - drag.last.X, dy = p.Y - drag.last.Y;
                         if (drag.pan)
                             renderer.pan(dx, dy);
@@ -335,10 +349,15 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                         hideVertexHover();
                 });
             });
-        panel.PointerReleased([&drag, panel](auto const &, Input::PointerRoutedEventArgs const &) {
-            drag.active = false;
-            panel.ReleasePointerCaptures();
-        });
+        panel.PointerReleased(
+            [this, &renderer, &drag, panel](auto const &, Input::PointerRoutedEventArgs const &e) {
+                auto p = e.GetCurrentPoint(panel).Position();
+                bool click = drag.active && !drag.pan && !drag.moved && !drag.exceedsClickDistance(p);
+                drag.active = false;
+                panel.ReleasePointerCaptures();
+                if (click && ready && !closed)
+                    guarded([&] { selectVertex(renderer, p); });
+            });
         panel.PointerCaptureLost([&drag](auto const &, auto const &) { drag.active = false; });
         panel.PointerExited([this](auto const &, auto const &) { hideVertexHover(); });
         panel.PointerWheelChanged(
@@ -487,6 +506,27 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 }
                 startupLog(L"Blend attribute GPU regression passed");
             }
+            if (hoverTestStep == 3) {
+                settings.showVertices = true;
+                auto center = Point{static_cast<float>(right.ActualWidth() / 2),
+                                    static_cast<float>(right.ActualHeight() / 2)};
+                float unit = 2 * std::min(center.X, center.Y) / 1.3f;
+                auto sample = [&](float u) {
+                    return renderUV.sampleUvColor({u, 0.5f}, settings, render3d.cameraEye());
+                };
+                selectVertex(renderUV, center);
+                auto blue = sample(0.5f);
+                if (settings.selectedVertex != 0 || blue.r > 0.05f || blue.g > 0.45f || blue.b < 0.95f)
+                    throw hresult_error(E_FAIL, L"Vertex highlight failed");
+                selectVertex(renderUV, {center.X + 0.3f * unit, center.Y});
+                if (settings.selectedVertex != 1 || sample(0.5f).r < 0.95f || sample(0.8f).r > 0.05f)
+                    throw hresult_error(E_FAIL, L"Single vertex selection failed");
+                selectVertex(renderUV, {center.X - 0.3f * unit, center.Y});
+                if (settings.selectedVertex || sample(0.8f).r < 0.95f)
+                    throw hresult_error(E_FAIL, L"Vertex deselection failed");
+                settings.showVertices = false;
+                startupLog(L"Single vertex selection, replacement and clearing passed");
+            }
             if (hoverTestStep % 10 == 0)
                 selectMode((hoverTestStep / 10) % modeCount);
             settings.wireframe = hoverTestStep % 10 >= 5;
@@ -582,6 +622,8 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         };
         check(L"頂点を表示", settings.showVertices, [this](bool value) {
             settings.showVertices = value;
+            if (!value)
+                settings.selectedVertex.reset();
             dirty = true;
         });
         slider(L"頂点サイズ", settings.pointSize, 1, 20, [this](float v) {
@@ -846,6 +888,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             render3d.setModel(next.get(), settings);
             renderUV.setModel(next.get(), settings);
             model = std::move(next);
+            settings.selectedVertex.reset();
             ++backgroundGeneration;
             renderUV.clearBackground();
             backgroundName = L"";
