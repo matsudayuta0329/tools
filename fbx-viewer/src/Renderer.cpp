@@ -98,6 +98,10 @@ void Renderer::initialize(winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel c
     raster.CullMode = D3D11_CULL_NONE;
     raster.DepthClipEnable = true;
     check_hresult(device_->CreateRasterizerState(&raster, raster_.put()));
+    raster.FillMode = D3D11_FILL_WIREFRAME;
+    raster.DepthBias = -2;
+    raster.SlopeScaledDepthBias = -1;
+    check_hresult(device_->CreateRasterizerState(&raster, wireRaster_.put()));
     D3D11_DEPTH_STENCIL_DESC depth{};
     depth.DepthEnable = true;
     depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
@@ -280,6 +284,13 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
         context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->IASetIndexBuffer(indices_.get(), DXGI_FORMAT_R32_UINT, 0);
         context_->DrawIndexed(indexCount_, 0, 0);
+        if (s.wireframe) {
+            cb.options.w = 1;
+            context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
+            context_->RSSetState(wireRaster_.get());
+            context_->DrawIndexed(indexCount_, 0, 0);
+            context_->RSSetState(raster_.get());
+        }
         if (s.showVertices) {
             cb.options.x = 1;
             cb.options.w = 2.f;

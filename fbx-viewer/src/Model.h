@@ -70,7 +70,7 @@ struct Settings {
     Attribute attribute{Attribute::Normal};
     int attributeChannel{}, uvChannel{};
     size_t influenceSlot{};
-    bool grayscale{}, showVertices{};
+    bool grayscale{}, showVertices{}, wireframe{};
     float pointSize{4}, speed{0.2f}, grid{10};
     Vec2 direction{1, 0};
     Color pointColor{};

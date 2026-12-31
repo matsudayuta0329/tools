@@ -452,6 +452,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             }
             if (hoverTestStep % 10 == 0)
                 selectMode((hoverTestStep / 10) % modeCount);
+            settings.wireframe = hoverTestStep % 10 >= 5;
             if (hoverTestStep % 3 == 0) {
                 hideVertexHover();
                 if (hover.Visibility() != Visibility::Collapsed)
@@ -567,6 +568,10 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         colorFlyout.Content(color);
         colorButton.Flyout(colorFlyout);
         content.Children().Append(colorButton);
+        check(L"ワイヤーフレームを重ねる", settings.wireframe, [this](bool v) {
+            settings.wireframe = v;
+            dirty = true;
+        });
         if (settings.mode == Mode::UVScroll) {
             slider(L"スクロール方向 U", settings.direction.x, -1, 1,
                    [this](float v) { settings.direction.x = v; });

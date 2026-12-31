@@ -28,6 +28,7 @@ void GS(point Output input[1],inout TriangleStream<Output> stream) {
 float4 PS(Output v):SV_TARGET {
     if(options.w>0.5 && dot(v.pointCoord,v.pointCoord)>1) discard;
     float3 color;
+    if(options.w==1) return float4(0.05,0.07,0.10,1);
     if(options.w>1.5) color=pointColor.rgb;
     else if(eyeMode.w<0.5) {
         float3 n=normalize(v.normal);

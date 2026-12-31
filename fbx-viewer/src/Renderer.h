@@ -47,7 +47,7 @@ class Renderer {
     winrt::com_ptr<ID3D11GeometryShader> pointShader_;
     winrt::com_ptr<ID3D11InputLayout> layout_;
     winrt::com_ptr<ID3D11Buffer> vertices_, indices_, constants_;
-    winrt::com_ptr<ID3D11RasterizerState> raster_;
+    winrt::com_ptr<ID3D11RasterizerState> raster_, wireRaster_;
     winrt::com_ptr<ID3D11DepthStencilState> depthOn_, depthOff_;
     winrt::com_ptr<ID3D11BlendState> blend_;
 };
