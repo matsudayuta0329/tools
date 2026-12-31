@@ -58,6 +58,27 @@ winrt::com_ptr<ID3D11Buffer> buffer(ID3D11Device *device, std::vector<T> const &
     return result;
 }
 } // namespace
+static winrt::com_ptr<ID3D11ShaderResourceView> uploadImage(ID3D11Device *device, Texture const &image) {
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = image.width;
+    desc.Height = image.height;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA pixels{image.rgba.data(), image.width * 4, 0};
+    winrt::com_ptr<ID3D11Texture2D> texture;
+    winrt::com_ptr<ID3D11ShaderResourceView> view;
+    if (SUCCEEDED(device->CreateTexture2D(&desc, &pixels, texture.put())))
+        device->CreateShaderResourceView(texture.get(), nullptr, view.put());
+    return view;
+}
+void Renderer::setBackground(Texture const &image) {
+    auto view = uploadImage(device_.get(), image);
+    if (!view)
+        throw std::runtime_error("Cannot upload background image.");
+    externalBackground_ = std::move(view);
+}
 void Renderer::initialize(winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel const &panel, bool uv) {
     uv_ = uv;
     D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
@@ -120,6 +141,12 @@ void Renderer::initialize(winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel c
     sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
     sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
     check_hresult(device_->CreateSamplerState(&sampler, sampler_.put()));
+    if (uv_) {
+        std::vector<GPUVertex> quad;
+        for (Vec2 p : {Vec2{0, 0}, Vec2{1, 0}, Vec2{0, 1}, Vec2{1, 1}})
+            quad.push_back({{}, {}, {p.x, p.y, 0}, {}, 1, p});
+        backgroundQuad_ = buffer(device_.get(), quad, D3D11_BIND_VERTEX_BUFFER);
+    }
     D3D11_DEPTH_STENCIL_DESC depth{};
     depth.DepthEnable = true;
     depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
@@ -190,20 +217,8 @@ void Renderer::setModel(Model const *model, Settings const &settings) {
     }
     auto vertices = buffer(device_.get(), data, D3D11_BIND_VERTEX_BUFFER);
     decltype(textures_) textures(model->textures.size());
-    for (size_t i = 0; i < textures.size(); ++i) {
-        auto const &image = model->textures[i];
-        D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = image.width;
-        desc.Height = image.height;
-        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        desc.Usage = D3D11_USAGE_IMMUTABLE;
-        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA pixels{image.rgba.data(), image.width * 4, 0};
-        winrt::com_ptr<ID3D11Texture2D> texture;
-        if (SUCCEEDED(device_->CreateTexture2D(&desc, &pixels, texture.put())))
-            device_->CreateShaderResourceView(texture.get(), nullptr, textures[i].put());
-    }
+    for (size_t i = 0; i < textures.size(); ++i)
+        textures[i] = uploadImage(device_.get(), model->textures[i]);
     textures_ = std::move(textures);
     model_ = model;
     indices_ = std::move(indices);
@@ -324,6 +339,23 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
         if (s.mode == Mode::Texture) {
             auto sampler = sampler_.get();
             context_->PSSetSamplers(0, 1, &sampler);
+            if (uv_ && s.backgroundIndex >= 0) {
+                auto index = static_cast<size_t>(s.backgroundIndex);
+                auto backgroundView = index < textures_.size() ? textures_[index].get()
+                                                               : externalBackground_.get();
+                if (backgroundView) {
+                    auto quad = backgroundQuad_.get();
+                    cb.diffuse = {1, 1, 1, 1};
+                    cb.options.y = 1;
+                    context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
+                    context_->PSSetShaderResources(0, 1, &backgroundView);
+                    context_->IASetVertexBuffers(0, 1, &quad, &stride, &offset);
+                    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+                    context_->Draw(4, 0);
+                    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                    context_->IASetVertexBuffers(0, 1, &vertex, &stride, &offset);
+                }
+            }
             ID3D11ShaderResourceView *views[8]{};
             for (auto const &range : model_->ranges) {
                 auto const &material = model_->materials[range.material];

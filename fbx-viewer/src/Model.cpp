@@ -131,6 +131,7 @@ void readMaterials(Model &model, aiScene const &scene, std::filesystem::path con
                 if (!embedded && image.rgba.empty() && file.has_parent_path())
                     image = loadTexture(factory.Get(), nullptr, directory / file.filename(), remaining);
                 if (!image.rgba.empty()) {
+                    image.name = file.filename().wstring();
                     remaining -= image.rgba.size();
                     entry->second = static_cast<int>(model.textures.size());
                     model.textures.push_back(std::move(image));
@@ -142,6 +143,16 @@ void readMaterials(Model &model, aiScene const &scene, std::filesystem::path con
     }
 }
 } // namespace
+
+Texture loadImage(std::filesystem::path const &path) {
+    ComPtr<IWICImagingFactory> factory;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+    auto image = loadTexture(factory.Get(), nullptr, path, 512ull * 1024 * 1024);
+    if (image.rgba.empty())
+        throw std::runtime_error("Cannot decode background image.");
+    image.name = path.filename().wstring();
+    return image;
+}
 
 Model loadModel(std::filesystem::path const &path) {
     auto ext = path.extension().wstring();

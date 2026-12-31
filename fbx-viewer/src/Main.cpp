@@ -67,6 +67,8 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
     DispatcherTimer timer;
     bool ready{}, loading{}, closed{}, dirty{true};
     uint64_t loadGeneration{};
+    uint64_t backgroundGeneration{};
+    hstring backgroundName;
     unsigned hoverTestStep{};
     std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now(), lastHover{};
     struct Drag {
@@ -431,7 +433,16 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 if (outside.r > 0.12f || outside.g > 0.12f || outside.b > 0.15f)
                     throw hresult_error(E_FAIL, L"UV drawing escaped polygon bounds");
                 selectMode(static_cast<int>(Mode::Texture));
+                settings.backgroundIndex = 0;
+                auto backdrop = renderUV.sampleUvColor({0.2f, 0.2f}, settings, render3d.cameraEye());
+                renderUV.setBackground({1, 1, {255, 0, 0, 255}, L"red"});
+                settings.backgroundIndex = 1;
+                auto external = renderUV.sampleUvColor({0.2f, 0.2f}, settings, render3d.cameraEye());
                 auto texel = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
+                settings.backgroundIndex = -1;
+                auto cleared = renderUV.sampleUvColor({0.2f, 0.2f}, settings, render3d.cameraEye());
+                if (backdrop.g < 0.95f || external.r < 0.95f || cleared.r > 0.12f)
+                    throw hresult_error(E_FAIL, L"UV background selection failed");
                 if (texel.g < 0.95f || texel.r > 0.05f || texel.b > 0.05f)
                     throw hresult_error(E_FAIL, L"Texture sampling failed");
                 Model multi = *model;
@@ -598,12 +609,42 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             settings.wireframe = v;
             dirty = true;
         });
-        if (settings.mode == Mode::Texture)
+        if (settings.mode == Mode::Texture) {
+            ComboBox background;
+            background.Header(box_value(L"2Dビューの背景画像"));
+            background.Width(300);
+            background.Items().Append(box_value(L"なし"));
+            if (model) {
+                for (size_t i = 0; i < model->textures.size(); ++i)
+                    background.Items().Append(box_value(to_hstring(i + 1) + L"  " +
+                                                        hstring(model->textures[i].name)));
+                if (!backgroundName.empty())
+                    background.Items().Append(box_value(L"外部画像  " + backgroundName));
+            }
+            background.SelectedIndex(settings.backgroundIndex + 1);
+            background.SelectionChanged([this](auto const &sender, auto const &) {
+                auto index = sender.template as<ComboBox>().SelectedIndex();
+                if (index >= 0) {
+                    ++backgroundGeneration;
+                    settings.backgroundIndex = index - 1;
+                    dirty = true;
+                }
+            });
+            content.Children().Append(background);
+            Button browse;
+            browse.Content(box_value(L"背景画像を開く…"));
+            browse.IsEnabled(model != nullptr);
+            browse.Click([this](auto const &, auto const &) {
+                settingsFlyout.Hide();
+                pickFile(true);
+            });
+            content.Children().Append(browse);
             check(L"UVをテクスチャごとに並べる", settings.tileTextures, [this](bool value) {
                 settings.tileTextures = value;
                 hideVertexHover();
                 dirty = true;
             });
+        }
         if (settings.mode == Mode::UVScroll) {
             slider(L"スクロール方向 U", settings.direction.x, -1, 1,
                    [this](float v) { settings.direction.x = v; });
@@ -698,13 +739,41 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         scroll.Content(content);
         settingsFlyout.Content(scroll);
     }
-    void pickFile() {
+    fire_and_forget loadBackground(std::filesystem::path path) {
+        auto lifetime = shared_from_this();
+        auto generation = ++backgroundGeneration;
+        apartment_context ui;
+        Texture image;
+        co_await resume_background();
+        try {
+            image = loadImage(path);
+        } catch (...) {
+            image = {};
+        }
+        co_await ui;
+        if (closed || !model || generation != backgroundGeneration)
+            co_return;
+        guarded([&] {
+            if (image.rgba.empty()) {
+                fail(L"背景画像を読み込めませんでした。");
+                return;
+            }
+            renderUV.setBackground(image);
+            backgroundName = hstring(image.name);
+            settings.backgroundIndex = static_cast<int>(model->textures.size());
+            refreshSettings();
+            dirty = true;
+        });
+    }
+    void pickFile(bool background = false) {
         guarded([&] {
             com_ptr<IFileOpenDialog> dialog;
             check_hresult(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                            IID_PPV_ARGS(dialog.put())));
-            COMDLG_FILTERSPEC filters[] = {{L"3Dモデル (FBX / PMX / OBJ)", L"*.fbx;*.pmx;*.obj"}};
-            check_hresult(dialog->SetFileTypes(1, filters));
+            COMDLG_FILTERSPEC filter = background
+                ? COMDLG_FILTERSPEC{L"背景画像", L"*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif"}
+                : COMDLG_FILTERSPEC{L"3Dモデル (FBX / PMX / OBJ)", L"*.fbx;*.pmx;*.obj"};
+            check_hresult(dialog->SetFileTypes(1, &filter));
             DWORD options{};
             check_hresult(dialog->GetOptions(&options));
             check_hresult(
@@ -721,7 +790,10 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             check_hresult(item->GetDisplayName(SIGDN_FILESYSPATH, &raw));
             std::filesystem::path path(raw);
             CoTaskMemFree(raw);
-            load(path);
+            if (background)
+                loadBackground(path);
+            else
+                load(path);
         });
     }
     fire_and_forget drop(DragEventArgs e) {
@@ -774,6 +846,10 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             render3d.setModel(next.get(), settings);
             renderUV.setModel(next.get(), settings);
             model = std::move(next);
+            ++backgroundGeneration;
+            renderUV.clearBackground();
+            backgroundName = L"";
+            settings.backgroundIndex = -1;
             settings.influenceSlot = 0;
             refreshSettings();
             refreshColors();

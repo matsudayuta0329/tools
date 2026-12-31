@@ -15,6 +15,8 @@ class Renderer {
     void resize(float width, float height, float scale);
     void setModel(Model const *model, Settings const &settings);
     void updateColors(Settings const &settings);
+    void setBackground(Texture const &image);
+    void clearBackground() { externalBackground_ = nullptr; }
     void fit();
     void orbit(float dx, float dy);
     void pan(float dx, float dy);
@@ -50,6 +52,8 @@ class Renderer {
     winrt::com_ptr<ID3D11RasterizerState> raster_, wireRaster_;
     winrt::com_ptr<ID3D11SamplerState> sampler_;
     std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> textures_;
+    winrt::com_ptr<ID3D11ShaderResourceView> externalBackground_;
+    winrt::com_ptr<ID3D11Buffer> backgroundQuad_;
     winrt::com_ptr<ID3D11DepthStencilState> depthOn_, depthOff_;
     winrt::com_ptr<ID3D11BlendState> blend_;
 };

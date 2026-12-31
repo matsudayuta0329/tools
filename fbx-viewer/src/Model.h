@@ -40,6 +40,7 @@ struct Vertex {
 struct Texture {
     uint32_t width{}, height{};
     std::vector<uint8_t> rgba;
+    std::wstring name;
 };
 struct Material {
     Color diffuse;
@@ -87,12 +88,14 @@ struct Settings {
     Attribute attribute{Attribute::Normal};
     int attributeChannel{}, uvChannel{};
     size_t influenceSlot{};
+    int backgroundIndex{-1}; // Model texture index, or textures.size() for an external image.
     bool grayscale{}, showVertices{}, wireframe{}, tileTextures{true};
     float pointSize{4}, speed{0.2f}, grid{10};
     Vec2 direction{1, 0};
     Color pointColor{};
 };
 Model loadModel(std::filesystem::path const &path);
+Texture loadImage(std::filesystem::path const &path);
 Color vertexColor(Vertex const &v, size_t index, Model const &model, Settings const &settings);
 std::wstring describeVertex(Vertex const &v, size_t index, Model const &model, size_t influenceSlot = 0);
 } // namespace viewer

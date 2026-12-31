@@ -162,6 +162,10 @@ int wmain(int argc, wchar_t **argv) {
         std::ofstream(directory / "red.bmp", std::ios::binary)
             .write(reinterpret_cast<char const *>(bmp), sizeof bmp);
         std::swap(bmp[54], bmp[56]);
+        auto background = loadImage(directory / "red.bmp");
+        require(background.name == L"red.bmp" && background.rgba == std::vector<uint8_t>{255, 0, 0, 255},
+                "External UV background decoding failed");
+        rejects([&] { loadImage(directory / "missing-background.png"); });
         std::ofstream(directory / "blue.bmp", std::ios::binary)
             .write(reinterpret_cast<char const *>(bmp), sizeof bmp);
         auto obj = directory / L"三角形.OBJ";
