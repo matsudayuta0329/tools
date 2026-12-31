@@ -475,27 +475,34 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 auto cleared = renderUV.sampleColor({0.2f, 0.2f}, settings, render3d.cameraEye());
                 if (backdrop.g < 0.95f || external.r < 0.95f || cleared.r > 0.12f)
                     throw hresult_error(E_FAIL, L"UV background selection failed");
-                if (texel.g < 0.95f || texel.r > 0.05f || texel.b > 0.05f)
-                    throw hresult_error(E_FAIL, L"Texture sampling failed");
+                if (texel.r < 0.95f || texel.g > 0.05f || texel.b > 0.05f)
+                    throw hresult_error(E_FAIL, L"UV faces covered the background");
                 Model multi = *model;
-                multi.textures.push_back({1, 1, {255, 0, 0, 128}});
-                multi.materials.push_back({{}, {0, 1}});
-                multi.tileCount = 2;
-                multi.meshTiles = {0, 1};
+                multi.textures.push_back({1, 1, {255, 0, 0, 255}});
+                multi.materials.push_back({{}, {1}});
                 for (auto vertex : model->vertices) {
                     vertex.mesh = 1;
+                    vertex.uv[0].x -= 0.4f;
                     multi.vertices.push_back(vertex);
                 }
                 multi.indices.insert(multi.indices.end(), {3, 4, 5});
                 multi.ranges.push_back({3, 3, 1});
                 renderUV.setModel(&multi, settings);
-                auto first = renderUV.sampleColor({0.295f, 0.545f}, settings, render3d.cameraEye());
-                auto second = renderUV.sampleColor({0.795f, 0.545f}, settings, render3d.cameraEye());
+                settings.backgroundIndex = 1;
+                auto hasEdge = [&](float u) {
+                    float step = 1.3f / static_cast<float>(std::min(right.ActualWidth(), right.ActualHeight()) *
+                                                          right.CompositionScaleX());
+                    for (int i : {0, -1, 1})
+                        if (renderUV.sampleColor({u + i * step, 0.6f}, settings, render3d.cameraEye()).b > 0.9f)
+                            return true;
+                    return false;
+                };
+                bool both = hasEdge(0.5f) && hasEdge(0.1f);
+                settings.backgroundIndex = -1;
                 renderUV.setModel(model.get(), settings);
-                if (first.g < 0.95f || first.r > 0.05f || std::abs(second.r - 0.5f) > 0.02f ||
-                    std::abs(second.g - 0.5f) > 0.02f || second.b > 0.05f)
-                    throw hresult_error(E_FAIL, L"Texture tiling or layer blending failed");
-                startupLog(L"Texture tiling and alpha compositing passed");
+                if (!both)
+                    throw hresult_error(E_FAIL, L"UV edges missing at original coordinates");
+                startupLog(L"All material UV edges over one background passed");
                 selectMode(0);
                 auto surface = renderUV.sampleColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (surface.r < 0.3f)
@@ -694,11 +701,6 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 pickFile(true);
             });
             content.Children().Append(browse);
-            check(L"UVをテクスチャごとに並べる", settings.tileTextures, [this](bool value) {
-                settings.tileTextures = value;
-                hideVertexHover();
-                dirty = true;
-            });
         }
         if (settings.mode == Mode::UVScroll) {
             slider(L"スクロール方向 U", settings.direction.x, -1, 1,

@@ -15,19 +15,7 @@ struct GPUVertex {
     Vec3 position, normal, uv;
     Color color;
     float hasUV;
-    Vec2 tiledUV;
 };
-Vec2 tileUV(Model const &model, Vertex const &v, int channel) {
-    auto uv = v.uv[channel];
-    if (model.tileCount <= 1)
-        return {uv.x, uv.y};
-    auto columns = static_cast<uint32_t>(std::ceil(std::sqrt(double(model.tileCount))));
-    auto rows = (model.tileCount + columns - 1) / columns;
-    auto tile = model.meshTiles[v.mesh];
-    float cell = 1.f / columns;
-    return {(tile % columns + 0.05f + 0.9f * uv.x) * cell,
-            0.5f + (rows * 0.5f - tile / columns - 0.95f + 0.9f * uv.y) * cell};
-}
 struct alignas(16) Constants {
     XMFLOAT4X4 transform;
     XMFLOAT4 centerRadius, eyeMode, viewport, scroll, options, pointColor, diffuse;
@@ -118,10 +106,9 @@ void Renderer::initialize(winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel c
         {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 1, DXGI_FORMAT_R32_FLOAT, 0, 52, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 2, DXGI_FORMAT_R32G32_FLOAT, 0, 56, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+        {"TEXCOORD", 1, DXGI_FORMAT_R32_FLOAT, 0, 52, D3D11_INPUT_PER_VERTEX_DATA, 0}};
     check_hresult(
-        device_->CreateInputLayout(elements, 6, vs->GetBufferPointer(), vs->GetBufferSize(), layout_.put()));
+        device_->CreateInputLayout(elements, 5, vs->GetBufferPointer(), vs->GetBufferSize(), layout_.put()));
     D3D11_BUFFER_DESC cb{};
     cb.ByteWidth = sizeof(Constants);
     cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
@@ -144,7 +131,7 @@ void Renderer::initialize(winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel c
     if (uv_) {
         std::vector<GPUVertex> quad;
         for (Vec2 p : {Vec2{0, 0}, Vec2{1, 0}, Vec2{0, 1}, Vec2{1, 1}})
-            quad.push_back({{}, {}, {p.x, p.y, 0}, {}, 1, p});
+            quad.push_back({{}, {}, {p.x, p.y, 0}, {}, 1});
         backgroundQuad_ = buffer(device_.get(), quad, D3D11_BIND_VERTEX_BUFFER);
     }
     D3D11_DEPTH_STENCIL_DESC depth{};
@@ -212,8 +199,7 @@ void Renderer::setModel(Model const *model, Settings const &settings) {
     for (size_t i = 0; i < model->vertices.size(); ++i) {
         auto const &v = model->vertices[i];
         data.push_back({v.position, v.normal, v.uv[settings.uvChannel], vertexColor(v, i, *model, settings),
-                        (v.uvMask & (1u << settings.uvChannel)) ? 1.f : 0.f,
-                        tileUV(*model, v, settings.uvChannel)});
+                        (v.uvMask & (1u << settings.uvChannel)) ? 1.f : 0.f});
     }
     auto vertices = buffer(device_.get(), data, D3D11_BIND_VERTEX_BUFFER);
     decltype(textures_) textures(model->textures.size());
@@ -234,8 +220,7 @@ void Renderer::updateColors(Settings const &settings) {
     for (size_t i = 0; i < model_->vertices.size(); ++i) {
         auto const &v = model_->vertices[i];
         data.push_back({v.position, v.normal, v.uv[settings.uvChannel], vertexColor(v, i, *model_, settings),
-                        (v.uvMask & (1u << settings.uvChannel)) ? 1.f : 0.f,
-                        tileUV(*model_, v, settings.uvChannel)});
+                        (v.uvMask & (1u << settings.uvChannel)) ? 1.f : 0.f});
     }
     auto next = buffer(device_.get(), data, D3D11_BIND_VERTEX_BUFFER);
     vertices_ = std::move(next);
@@ -311,8 +296,7 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
         auto e = shadingEye.value_or(eye());
         cb.centerRadius = {c.x, c.y, c.z, model_->radius};
         cb.eyeMode = {e.x, e.y, e.z, static_cast<float>(s.mode)};
-        cb.viewport = {width_ * scale_, height_ * scale_, uv_ ? 1.f : 0.f,
-                       s.mode == Mode::Texture && s.tileTextures ? 1.f : 0.f};
+        cb.viewport = {width_ * scale_, height_ * scale_, uv_ ? 1.f : 0.f, 0};
         cb.scroll = {s.direction.x * s.speed, s.direction.y * s.speed, time, s.grid};
         bool transparent = s.mode == Mode::Transparent;
         if (transparent)
@@ -356,32 +340,37 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
                     context_->IASetVertexBuffers(0, 1, &vertex, &stride, &offset);
                 }
             }
-            ID3D11ShaderResourceView *views[maxTextureLayers]{};
-            for (auto const &range : model_->ranges) {
-                auto const &material = model_->materials[range.material];
-                auto color = material.diffuse;
-                cb.diffuse = {color.r, color.g, color.b, color.a};
-                UINT count = 0;
-                for (auto layer : material.layers)
-                    if (textures_[layer] && count < std::size(views))
-                        views[count++] = textures_[layer].get();
-                cb.options.y = static_cast<float>(count);
-                if (count)
-                    context_->PSSetShaderResources(0, count, views);
-                context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
-                context_->DrawIndexed(range.count, range.first, 0);
+            if (!uv_) {
+                ID3D11ShaderResourceView *views[maxTextureLayers]{};
+                for (auto const &range : model_->ranges) {
+                    auto const &material = model_->materials[range.material];
+                    auto color = material.diffuse;
+                    cb.diffuse = {color.r, color.g, color.b, color.a};
+                    UINT count = 0;
+                    for (auto layer : material.layers)
+                        if (textures_[layer] && count < std::size(views))
+                            views[count++] = textures_[layer].get();
+                    cb.options.y = static_cast<float>(count);
+                    if (count)
+                        context_->PSSetShaderResources(0, count, views);
+                    context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
+                    context_->DrawIndexed(range.count, range.first, 0);
+                }
             }
-            ID3D11ShaderResourceView *empty[maxTextureLayers]{};
-            context_->PSSetShaderResources(0, maxTextureLayers, empty);
         } else {
             context_->DrawIndexed(indexCount_, 0, 0);
         }
-        if (s.wireframe) {
+        // UV edges stay visible over the selected image, regardless of the 3D wireframe toggle.
+        if (s.wireframe || (uv_ && s.mode == Mode::Texture)) {
             cb.options.w = 1;
             context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
             context_->RSSetState(wireRaster_.get());
             context_->DrawIndexed(indexCount_, 0, 0);
             context_->RSSetState(raster_.get());
+        }
+        if (s.mode == Mode::Texture) {
+            ID3D11ShaderResourceView *empty[maxTextureLayers]{};
+            context_->PSSetShaderResources(0, maxTextureLayers, empty);
         }
         if (s.showVertices) {
             cb.options.x = 1;
@@ -452,10 +441,6 @@ std::optional<size_t> Renderer::pick(float x, float y, Settings const &s) const 
             continue;
         auto p = uv_ ? Vec3{v.uv[s.uvChannel].x, v.uv[s.uvChannel].y, 0}
                      : (v.position - model_->center) * (1 / model_->radius);
-        if (uv_ && s.mode == Mode::Texture && s.tileTextures) {
-            auto uv = tileUV(*model_, v, s.uvChannel);
-            p = {uv.x, uv.y, 0};
-        }
         auto clip = XMVector4Transform(XMVectorSet(p.x, p.y, p.z, 1), m);
         float w = XMVectorGetW(clip);
         if (w <= 0)

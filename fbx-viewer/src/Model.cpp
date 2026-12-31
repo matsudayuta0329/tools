@@ -15,7 +15,6 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <unordered_map>
-#include <map>
 
 namespace viewer {
 Vec3 operator+(Vec3 a, Vec3 b) {
@@ -186,7 +185,6 @@ Model loadModel(std::filesystem::path const &path) {
         throw std::runtime_error(importer.GetErrorString());
     Model result;
     readMaterials(result, *scene, path.parent_path());
-    std::map<std::vector<uint32_t>, uint32_t> tiles;
     std::function<void(aiNode const *, aiMatrix4x4)> visit;
     visit = [&](aiNode const *node, aiMatrix4x4 parent) {
         auto transform = parent * node->mTransformation;
@@ -202,11 +200,6 @@ Model loadModel(std::filesystem::path const &path) {
             uint32_t base = static_cast<uint32_t>(result.vertices.size());
             uint32_t meshIndex = static_cast<uint32_t>(result.meshes.size());
             result.meshes.emplace_back(mesh->mName.C_Str());
-            auto const &layers = result.materials.at(mesh->mMaterialIndex).layers;
-            auto tile = tiles.try_emplace(layers, result.tileCount);
-            if (tile.second)
-                ++result.tileCount;
-            result.meshTiles.push_back(tile.first->second);
             for (unsigned i = 0; i < mesh->mNumVertices; ++i) {
                 Vertex v;
                 v.position = convert(transform * mesh->mVertices[i]);

@@ -52,8 +52,6 @@ struct DrawRange {
     uint32_t first{}, count{}, material{};
 };
 struct Model {
-    std::vector<uint32_t> meshTiles;
-    uint32_t tileCount{};
     std::vector<Texture> textures;
     std::vector<Material> materials;
     std::vector<DrawRange> ranges;
@@ -92,7 +90,7 @@ struct Settings {
     size_t influenceSlot{};
     std::optional<size_t> selectedVertex;
     int backgroundIndex{-1}; // Model texture index, or textures.size() for an external image.
-    bool grayscale{}, showVertices{}, wireframe{}, tileTextures{true};
+    bool grayscale{}, showVertices{}, wireframe{};
     float pointSize{4}, speed{0.2f}, grid{10};
     Vec2 direction{1, 0};
     Color pointColor{};

@@ -8,13 +8,12 @@ cbuffer Params : register(b0) {
 static const int layerLimit = 20;
 Texture2D albedo[layerLimit] : register(t0);
 SamplerState wrapSampler : register(s0);
-struct Input { float3 position:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float hasUV:TEXCOORD1; float2 tiledUV:TEXCOORD2; };
+struct Input { float3 position:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float hasUV:TEXCOORD1; };
 struct Output { float4 position:SV_POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float3 world:TEXCOORD1; float hasUV:TEXCOORD2; float2 pointCoord:TEXCOORD3; };
 Output VS(Input v) {
     Output o=(Output)0;
     float3 p=(v.position-centerRadius.xyz)/centerRadius.w;
-    float2 displayUV=viewport.w>0.5?v.tiledUV:v.uv.xy;
-    o.position=mul(float4(viewport.z>0.5?float3(displayUV,0):p,1),transform);
+    o.position=mul(float4(viewport.z>0.5?float3(v.uv.xy,0):p,1),transform);
     if(viewport.z>0.5 && v.hasUV<0.5) o.position=float4(3,3,3,1);
     o.normal=v.normal; o.uv=v.uv; o.color=v.color; o.world=p; o.hasUV=v.hasUV;
     return o;
@@ -32,7 +31,17 @@ void GS(point Output input[1],inout TriangleStream<Output> stream) {
 float4 PS(Output v):SV_TARGET {
     if(options.w>0.5 && dot(v.pointCoord,v.pointCoord)>1) discard;
     float3 color;
-    if(options.w==1) return float4(0.05,0.07,0.10,1);
+    if(options.w==1) {
+        if(viewport.z>0.5 && eyeMode.w>2.5) {
+            float brightness=0;
+            if(options.y>0.5 && all(v.uv.xy>=0) && all(v.uv.xy<=1)) {
+                float4 bg=albedo[0].SampleLevel(wrapSampler,float2(v.uv.x,1-v.uv.y),0);
+                brightness=dot(bg.rgb,float3(0.299,0.587,0.114))*bg.a;
+            }
+            if(brightness<0.5) return float4(0.35,0.92,1,1);
+        }
+        return float4(0.05,0.07,0.10,1);
+    }
     if(options.w>1.5) color=pointColor.rgb;
     else if(eyeMode.w<0.5) {
         float3 n=normalize(v.normal);

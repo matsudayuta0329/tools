@@ -189,7 +189,7 @@ int wmain(int argc, wchar_t **argv) {
                 require(second.first == 3 && green.layers.empty() && green.diffuse.g == 1 &&
                             green.diffuse.r == 0, "Missing image fallback failed");
                 auto third = loaded.ranges.at(2);
-                require(loaded.tileCount == 3 && loaded.textures.size() == 2 &&
+                require(loaded.textures.size() == 2 &&
                             loaded.materials.at(third.material).layers == std::vector<uint32_t>{1} &&
                             loaded.textures.at(1).rgba == std::vector<uint8_t>{0, 0, 255, 255},
                         "Multiple material textures were not preserved");
