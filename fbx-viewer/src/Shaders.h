@@ -7,12 +7,13 @@ cbuffer Params : register(b0) {
 };
 Texture2D albedo[8] : register(t0);
 SamplerState wrapSampler : register(s0);
-struct Input { float3 position:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float hasUV:TEXCOORD1; };
+struct Input { float3 position:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float hasUV:TEXCOORD1; float2 tiledUV:TEXCOORD2; };
 struct Output { float4 position:SV_POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float3 world:TEXCOORD1; float hasUV:TEXCOORD2; float2 pointCoord:TEXCOORD3; };
 Output VS(Input v) {
     Output o=(Output)0;
     float3 p=(v.position-centerRadius.xyz)/centerRadius.w;
-    o.position=mul(float4(viewport.z>0.5?float3(v.uv.xy,0):p,1),transform);
+    float2 displayUV=viewport.w>0.5?v.tiledUV:v.uv.xy;
+    o.position=mul(float4(viewport.z>0.5?float3(displayUV,0):p,1),transform);
     if(viewport.z>0.5 && v.hasUV<0.5) o.position=float4(3,3,3,1);
     o.normal=v.normal; o.uv=v.uv; o.color=v.color; o.world=p; o.hasUV=v.hasUV;
     return o;

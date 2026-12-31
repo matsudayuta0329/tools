@@ -434,6 +434,25 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 auto texel = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (texel.g < 0.95f || texel.r > 0.05f || texel.b > 0.05f)
                     throw hresult_error(E_FAIL, L"Texture sampling failed");
+                Model multi = *model;
+                multi.textures.push_back({1, 1, {255, 0, 0, 128}});
+                multi.materials.push_back({{}, {0, 1}});
+                multi.tileCount = 2;
+                multi.meshTiles = {0, 1};
+                for (auto vertex : model->vertices) {
+                    vertex.mesh = 1;
+                    multi.vertices.push_back(vertex);
+                }
+                multi.indices.insert(multi.indices.end(), {3, 4, 5});
+                multi.ranges.push_back({3, 3, 1});
+                renderUV.setModel(&multi, settings);
+                auto first = renderUV.sampleUvColor({0.295f, 0.545f}, settings, render3d.cameraEye());
+                auto second = renderUV.sampleUvColor({0.795f, 0.545f}, settings, render3d.cameraEye());
+                renderUV.setModel(model.get(), settings);
+                if (first.g < 0.95f || first.r > 0.05f || std::abs(second.r - 0.5f) > 0.02f ||
+                    std::abs(second.g - 0.5f) > 0.02f || second.b > 0.05f)
+                    throw hresult_error(E_FAIL, L"Texture tiling or layer blending failed");
+                startupLog(L"Texture tiling and alpha compositing passed");
                 selectMode(0);
                 auto surface = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (surface.r < 0.3f)
@@ -579,6 +598,12 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
             settings.wireframe = v;
             dirty = true;
         });
+        if (settings.mode == Mode::Texture)
+            check(L"UVをテクスチャごとに並べる", settings.tileTextures, [this](bool value) {
+                settings.tileTextures = value;
+                hideVertexHover();
+                dirty = true;
+            });
         if (settings.mode == Mode::UVScroll) {
             slider(L"スクロール方向 U", settings.direction.x, -1, 1,
                    [this](float v) { settings.direction.x = v; });

@@ -49,6 +49,8 @@ struct DrawRange {
     uint32_t first{}, count{}, material{};
 };
 struct Model {
+    std::vector<uint32_t> meshTiles;
+    uint32_t tileCount{};
     std::vector<Texture> textures;
     std::vector<Material> materials;
     std::vector<DrawRange> ranges;
@@ -85,7 +87,7 @@ struct Settings {
     Attribute attribute{Attribute::Normal};
     int attributeChannel{}, uvChannel{};
     size_t influenceSlot{};
-    bool grayscale{}, showVertices{}, wireframe{};
+    bool grayscale{}, showVertices{}, wireframe{}, tileTextures{true};
     float pointSize{4}, speed{0.2f}, grid{10};
     Vec2 direction{1, 0};
     Color pointColor{};
