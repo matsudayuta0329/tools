@@ -119,7 +119,7 @@ void readMaterials(Model &model, aiScene const &scene, std::filesystem::path con
         auto type = source->GetTextureCount(aiTextureType_DIFFUSE) ? aiTextureType_DIFFUSE
                                                                    : aiTextureType_BASE_COLOR;
         auto count = source->GetTextureCount(type);
-        for (unsigned layer = 0; layer < count && dest.layers.size() < 8; ++layer) {
+        for (unsigned layer = 0; layer < count && dest.layers.size() < maxTextureLayers; ++layer) {
             aiString name;
             if (source->GetTexture(type, layer, &name) != AI_SUCCESS || !name.length)
                 continue;

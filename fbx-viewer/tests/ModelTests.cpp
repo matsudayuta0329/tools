@@ -197,6 +197,22 @@ int wmain(int argc, wchar_t **argv) {
                 require(loaded.maxInfluences == 1, "Missing PMX weights");
             }
         }
+        auto manyPath = directory / "many.obj";
+        {
+            std::ofstream objFile(manyPath), mtl(directory / "many.mtl");
+            objFile << "mtllib many.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n";
+            for (unsigned i = 0; i < 21; ++i) {
+                auto name = "image" + std::to_string(i);
+                bmp[55] = static_cast<unsigned char>(i);
+                std::ofstream(directory / (name + ".bmp"), std::ios::binary)
+                    .write(reinterpret_cast<char const *>(bmp), sizeof bmp);
+                mtl << "newmtl " << name << "\nKd 1 1 1\nmap_Kd " << name << ".bmp\n";
+                objFile << "usemtl " << name << "\nf 1/1 2/2 3/3\n";
+            }
+        }
+        auto many = loadModel(manyPath);
+        require(many.textures.size() == 21 && many.ranges.size() == 21,
+                "Per-material layer limit was applied to the entire model");
         auto path = directory / L"日本語モデル.fbx";
         fixture(path, true);
         auto model = loadModel(path);

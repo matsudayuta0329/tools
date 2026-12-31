@@ -25,7 +25,8 @@ class Renderer {
     Vec3 cameraEye() const {
         return eye();
     }
-    Color sampleUvColor(Vec2 uv, Settings const &settings, Vec3 shadingEye);
+    // Probe UV coordinates or normalized model coordinates on the z=0 plane.
+    Color sampleColor(Vec2 position, Settings const &settings, Vec3 shadingEye);
     std::optional<size_t> pick(float x, float y, Settings const &settings) const;
 
   private:

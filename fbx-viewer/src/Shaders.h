@@ -5,7 +5,8 @@ cbuffer Params : register(b0) {
     row_major float4x4 transform;
     float4 centerRadius, eyeMode, viewport, scroll, options, pointColor, diffuse;
 };
-Texture2D albedo[8] : register(t0);
+static const int layerLimit = 20;
+Texture2D albedo[layerLimit] : register(t0);
 SamplerState wrapSampler : register(s0);
 struct Input { float3 position:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float hasUV:TEXCOORD1; float2 tiledUV:TEXCOORD2; };
 struct Output { float4 position:SV_POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; float4 color:COLOR; float3 world:TEXCOORD1; float hasUV:TEXCOORD2; float2 pointCoord:TEXCOORD3; };
@@ -54,7 +55,7 @@ float4 PS(Output v):SV_TARGET {
             texel=albedo[0].Sample(wrapSampler,uv);
             // Composite in premultiplied form, then restore straight alpha for the blend state.
             texel.rgb*=texel.a;
-            [unroll] for(int i=1;i<8;++i) {
+            [unroll] for(int i=1;i<layerLimit;++i) {
                 if(i<options.y) {
                     float4 layer=albedo[i].Sample(wrapSampler,uv);
                     texel=float4(layer.rgb*layer.a,layer.a)+texel*(1-layer.a);

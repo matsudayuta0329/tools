@@ -441,25 +441,38 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 settings.attribute = Attribute::Color;
                 selectMode(2);
                 refreshColors();
-                auto center = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
+                auto center = renderUV.sampleColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (std::abs(center.r - 1.f / 3) > 0.07f || std::abs(center.g - 1.f / 3) > 0.07f ||
                     std::abs(center.b - 1.f / 3) > 0.07f)
                     throw hresult_error(E_FAIL, L"UV triangle interior is not interpolated");
-                auto nearRed = renderUV.sampleUvColor({0.53f, 0.53f}, settings, render3d.cameraEye());
+                auto nearRed = renderUV.sampleColor({0.53f, 0.53f}, settings, render3d.cameraEye());
                 if (nearRed.r < 0.65f || nearRed.g > 0.2f || nearRed.b > 0.2f)
                     throw hresult_error(E_FAIL, L"UV vertex color gradient is incorrect");
-                auto outside = renderUV.sampleUvColor({0.2f, 0.2f}, settings, render3d.cameraEye());
+                auto outside = renderUV.sampleColor({0.2f, 0.2f}, settings, render3d.cameraEye());
                 if (outside.r > 0.12f || outside.g > 0.12f || outside.b > 0.15f)
                     throw hresult_error(E_FAIL, L"UV drawing escaped polygon bounds");
                 selectMode(static_cast<int>(Mode::Texture));
+                Model layered = *model;
+                for (uint32_t i = 1; i < maxTextureLayers; ++i) {
+                    layered.textures.push_back({1, 1, {0, 0, 0, 0}});
+                    layered.materials[0].layers.push_back(i);
+                }
+                layered.textures[14].rgba = {255, 0, 0, 255};
+                layered.textures[19].rgba = {0, 0, 255, 128};
+                render3d.setModel(&layered, settings);
+                auto mixed = render3d.sampleColor({0, 0}, settings, render3d.cameraEye());
+                render3d.setModel(model.get(), settings);
+                if (std::abs(mixed.r - 0.5f) > 0.02f || mixed.g > 0.02f || std::abs(mixed.b - 0.5f) > 0.02f)
+                    throw hresult_error(E_FAIL, L"Texture layers 15 and 20 were not composited");
+                startupLog(L"3D texture layers 15 and 20 passed");
                 settings.backgroundIndex = 0;
-                auto backdrop = renderUV.sampleUvColor({0.2f, 0.2f}, settings, render3d.cameraEye());
+                auto backdrop = renderUV.sampleColor({0.2f, 0.2f}, settings, render3d.cameraEye());
                 renderUV.setBackground({1, 1, {255, 0, 0, 255}, L"red"});
                 settings.backgroundIndex = 1;
-                auto external = renderUV.sampleUvColor({0.2f, 0.2f}, settings, render3d.cameraEye());
-                auto texel = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
+                auto external = renderUV.sampleColor({0.2f, 0.2f}, settings, render3d.cameraEye());
+                auto texel = renderUV.sampleColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 settings.backgroundIndex = -1;
-                auto cleared = renderUV.sampleUvColor({0.2f, 0.2f}, settings, render3d.cameraEye());
+                auto cleared = renderUV.sampleColor({0.2f, 0.2f}, settings, render3d.cameraEye());
                 if (backdrop.g < 0.95f || external.r < 0.95f || cleared.r > 0.12f)
                     throw hresult_error(E_FAIL, L"UV background selection failed");
                 if (texel.g < 0.95f || texel.r > 0.05f || texel.b > 0.05f)
@@ -476,19 +489,19 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 multi.indices.insert(multi.indices.end(), {3, 4, 5});
                 multi.ranges.push_back({3, 3, 1});
                 renderUV.setModel(&multi, settings);
-                auto first = renderUV.sampleUvColor({0.295f, 0.545f}, settings, render3d.cameraEye());
-                auto second = renderUV.sampleUvColor({0.795f, 0.545f}, settings, render3d.cameraEye());
+                auto first = renderUV.sampleColor({0.295f, 0.545f}, settings, render3d.cameraEye());
+                auto second = renderUV.sampleColor({0.795f, 0.545f}, settings, render3d.cameraEye());
                 renderUV.setModel(model.get(), settings);
                 if (first.g < 0.95f || first.r > 0.05f || std::abs(second.r - 0.5f) > 0.02f ||
                     std::abs(second.g - 0.5f) > 0.02f || second.b > 0.05f)
                     throw hresult_error(E_FAIL, L"Texture tiling or layer blending failed");
                 startupLog(L"Texture tiling and alpha compositing passed");
                 selectMode(0);
-                auto surface = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
+                auto surface = renderUV.sampleColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (surface.r < 0.3f)
                     throw hresult_error(E_FAIL, L"UV surface interior is empty");
                 selectMode(static_cast<int>(Mode::Transparent));
-                auto alpha = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
+                auto alpha = renderUV.sampleColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (std::abs(alpha.r - (surface.r * 0.35f + outside.r * 0.65f)) > 0.02f)
                     throw hresult_error(E_FAIL, L"Transparent surface blend failed");
                 startupLog(L"UV fill regression passed: interior RGB interpolation, gradient, bounds and "
@@ -500,7 +513,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                     settings.attribute = attribute;
                     refreshSettings();
                     refreshColors();
-                    auto blended = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
+                    auto blended = renderUV.sampleColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                     if (std::abs(blended.r - 0.5f) > 0.07f)
                         throw hresult_error(E_FAIL, L"Blend attribute interpolation failed");
                 }
@@ -512,7 +525,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                                     static_cast<float>(right.ActualHeight() / 2)};
                 float unit = 2 * std::min(center.X, center.Y) / 1.3f;
                 auto sample = [&](float u) {
-                    return renderUV.sampleUvColor({u, 0.5f}, settings, render3d.cameraEye());
+                    return renderUV.sampleColor({u, 0.5f}, settings, render3d.cameraEye());
                 };
                 selectVertex(renderUV, center);
                 auto blue = sample(0.5f);

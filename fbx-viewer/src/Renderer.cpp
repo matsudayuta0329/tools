@@ -356,7 +356,7 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
                     context_->IASetVertexBuffers(0, 1, &vertex, &stride, &offset);
                 }
             }
-            ID3D11ShaderResourceView *views[8]{};
+            ID3D11ShaderResourceView *views[maxTextureLayers]{};
             for (auto const &range : model_->ranges) {
                 auto const &material = model_->materials[range.material];
                 auto color = material.diffuse;
@@ -371,8 +371,8 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
                 context_->UpdateSubresource(constants_.get(), 0, nullptr, &cb, 0, 0);
                 context_->DrawIndexed(range.count, range.first, 0);
             }
-            ID3D11ShaderResourceView *empty[8]{};
-            context_->PSSetShaderResources(0, 8, empty);
+            ID3D11ShaderResourceView *empty[maxTextureLayers]{};
+            context_->PSSetShaderResources(0, maxTextureLayers, empty);
         } else {
             context_->DrawIndexed(indexCount_, 0, 0);
         }
@@ -427,10 +427,8 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
     }
     check_hresult(swap_->Present(1, 0));
 }
-Color Renderer::sampleUvColor(Vec2 uv, Settings const &settings, Vec3 shadingEye) {
-    if (!uv_)
-        throw std::logic_error("UV probe requires a UV renderer");
-    probe_ = uv;
+Color Renderer::sampleColor(Vec2 position, Settings const &settings, Vec3 shadingEye) {
+    probe_ = position;
     try {
         draw(settings, 0, shadingEye);
     } catch (...) {

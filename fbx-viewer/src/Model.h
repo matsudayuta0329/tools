@@ -43,6 +43,7 @@ struct Texture {
     std::vector<uint8_t> rgba;
     std::wstring name;
 };
+inline constexpr unsigned maxTextureLayers = 20;
 struct Material {
     Color diffuse;
     std::vector<uint32_t> layers;
