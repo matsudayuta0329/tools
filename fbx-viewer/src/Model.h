@@ -48,9 +48,11 @@ struct Model {
     uint32_t uvMask{}, colorMask{};
 };
 enum class Mode {
-    Surface,
+    Solid,
     UVScroll,
-    Attribute
+    Attribute,
+    Transparent,
+    Count
 };
 enum class Attribute {
     Normal,
@@ -64,11 +66,11 @@ enum class Attribute {
     BlendIndices
 };
 struct Settings {
-    Mode mode{Mode::Surface};
+    Mode mode{Mode::Solid};
     Attribute attribute{Attribute::Normal};
     int attributeChannel{}, uvChannel{};
     size_t influenceSlot{};
-    bool grayscale{}, showVertices{}, transparent{};
+    bool grayscale{}, showVertices{};
     float pointSize{4}, speed{0.2f}, grid{10};
     Vec2 direction{1, 0};
     Color pointColor{};

@@ -60,7 +60,8 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
     Canvas hoverLayer;
     Border hover;
     TextBlock hoverText;
-    std::array<ToggleButton, 3> modeButtons;
+    static constexpr int modeCount = static_cast<int>(Mode::Count);
+    std::array<ToggleButton, modeCount> modeButtons;
     ComboBox uvChannel;
     Flyout settingsFlyout;
     DispatcherTimer timer;
@@ -128,9 +129,11 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         tools.Orientation(Orientation::Horizontal);
         tools.Spacing(10);
         Grid::SetColumn(tools, 1);
-        std::array<hstring, 3> modeNames{L"サーフェス", L"UVスクロール", L"頂点情報"};
+        std::array<hstring, modeCount> modeNames{L"ソリッド", L"UVスクロール", L"頂点情報",
+                                                 L"半透明"};
         tools.Spacing(2);
-        for (int i = 0; i < 3; ++i) {
+        for (auto mode : {Mode::Solid, Mode::Transparent, Mode::UVScroll, Mode::Attribute}) {
+            auto i = static_cast<int>(mode);
             auto button = modeButtons[i];
             button.Content(box_value(modeNames[i]));
             button.IsChecked(i == 0);
@@ -428,6 +431,10 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 auto surface = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
                 if (surface.r < 0.3f)
                     throw hresult_error(E_FAIL, L"UV surface interior is empty");
+                selectMode(static_cast<int>(Mode::Transparent));
+                auto alpha = renderUV.sampleUvColor({0.6f, 0.6f}, settings, render3d.cameraEye());
+                if (std::abs(alpha.r - (surface.r * 0.35f + outside.r * 0.65f)) > 0.02f)
+                    throw hresult_error(E_FAIL, L"Transparent surface blend failed");
                 startupLog(L"UV fill regression passed: interior RGB interpolation, gradient, bounds and "
                            L"surface shading");
             }
@@ -444,7 +451,7 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
                 startupLog(L"Blend attribute GPU regression passed");
             }
             if (hoverTestStep % 10 == 0)
-                selectMode((hoverTestStep / 10) % 3);
+                selectMode((hoverTestStep / 10) % modeCount);
             if (hoverTestStep % 3 == 0) {
                 hideVertexHover();
                 if (hover.Visibility() != Visibility::Collapsed)
@@ -484,10 +491,10 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         }
     }
     void selectMode(int selected) {
-        if (closed || selected < 0 || selected > 2)
+        if (closed || selected < 0 || selected >= modeCount)
             return;
         settings.mode = static_cast<Mode>(selected);
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < modeCount; ++i)
             modeButtons[i].IsChecked(i == selected);
         hideVertexHover();
         refreshSettings();
@@ -560,11 +567,6 @@ struct ViewerWindow : std::enable_shared_from_this<ViewerWindow> {
         colorFlyout.Content(color);
         colorButton.Flyout(colorFlyout);
         content.Children().Append(colorButton);
-        if (settings.mode == Mode::Surface)
-            check(L"透過（深度バッファ無効）", settings.transparent, [this](bool v) {
-                settings.transparent = v;
-                dirty = true;
-            });
         if (settings.mode == Mode::UVScroll) {
             slider(L"スクロール方向 U", settings.direction.x, -1, 1,
                    [this](float v) { settings.direction.x = v; });

@@ -257,7 +257,9 @@ void Renderer::draw(Settings const &s, float time, std::optional<Vec3> shadingEy
         cb.eyeMode = {e.x, e.y, e.z, static_cast<float>(s.mode)};
         cb.viewport = {width_ * scale_, height_ * scale_, uv_ ? 1.f : 0.f, 0};
         cb.scroll = {s.direction.x * s.speed, s.direction.y * s.speed, time, s.grid};
-        bool transparent = s.mode == Mode::Surface && s.transparent;
+        bool transparent = s.mode == Mode::Transparent;
+        if (transparent)
+            cb.eyeMode.w = static_cast<float>(Mode::Solid);
         cb.options = {transparent ? 0.35f : 1.f, 0, s.pointSize * scale_, 0};
         cb.pointColor = {s.pointColor.r, s.pointColor.g, s.pointColor.b, 1};
         auto constant = constants_.get();
@@ -357,7 +359,7 @@ std::optional<size_t> Renderer::pick(float x, float y, Settings const &s) const 
             found = i;
         }
     }
-    if (!found || uv_ || (s.mode == Mode::Surface && s.transparent))
+    if (!found || uv_ || s.mode == Mode::Transparent)
         return found;
     // Reject hidden vertices using a ray to the candidate, rather than reading back the GPU.
     auto origin = eye();
